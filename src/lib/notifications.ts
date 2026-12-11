@@ -661,7 +661,6 @@ async function claimMeetEventDispatch(event: NotificationEvent, meetId: string) 
 async function getMeetReadyRecipients(teamIds: string[]): Promise<MeetReadyRecipient[]> {
   const parents = await db.user.findMany({
     where: {
-      role: "PARENT",
       teamId: { in: teamIds },
       children: {
         some: {
@@ -729,7 +728,6 @@ async function getMeetReadyRecipients(teamIds: string[]): Promise<MeetReadyRecip
 async function getMeetPublishedRecipients(meetId: string, teamIds: string[]): Promise<MeetPublishedRecipient[]> {
   const parents = await db.user.findMany({
     where: {
-      role: "PARENT",
       children: {
         some: {
           wrestler: {
@@ -857,7 +855,6 @@ async function getMeetAttendeeMessageRecipients(meetId: string): Promise<MeetAtt
   const attendeeStatuses = ["COMING", "LATE", "EARLY"] as const;
   const parents = await db.user.findMany({
     where: {
-      role: "PARENT",
       children: {
         some: {
           wrestler: {
