@@ -69,6 +69,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ meetId:
             teamId: true,
             first: true,
             last: true,
+            active: true,
           },
         })
       : [];

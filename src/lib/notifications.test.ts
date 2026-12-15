@@ -27,6 +27,28 @@ describe("resolveNotificationTransport", () => {
 });
 
 describe("buildMeetReadyForAttendanceContent", () => {
+  it.each([
+    ["2026-12-17T00:00:00Z", "Wednesday, December 16, 2026 at 7:00 PM"],
+    ["2026-07-16T23:00:00Z", "Thursday, July 16, 2026 at 7:00 PM"],
+  ])("formats deadline %s in Eastern time in both email formats", async (deadline, expected) => {
+    process.env.DATABASE_URL = "file:./dev.db";
+    const { buildMeetReadyForAttendanceContent } = await import("./notifications");
+    const content = buildMeetReadyForAttendanceContent({
+      meetName: "WC-GV-NOR",
+      meetDate: new Date("2026-12-19T00:00:00Z"),
+      location: null,
+      attendanceDeadline: new Date(deadline),
+      teamLabels: [],
+      attendanceUrl: "http://localhost:3000/parent/attendance",
+      recipientName: "Coach",
+      childNames: ["Linked Wrestler"],
+      headCoachName: "",
+      headCoachEmail: "",
+    });
+    expect(content.emailText).toContain(`Attendance deadline: ${expected}`);
+    expect(content.emailHtml).toContain(expected);
+  });
+
   it("builds email content with deadline and links", async () => {
     process.env.DATABASE_URL = "file:./dev.db";
     const { buildMeetReadyForAttendanceContent } = await import("./notifications");

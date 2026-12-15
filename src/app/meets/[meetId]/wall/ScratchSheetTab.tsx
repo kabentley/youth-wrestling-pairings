@@ -19,6 +19,7 @@ type Wrestler = {
   teamId: string;
   first: string;
   last: string;
+  active: boolean;
 };
 
 type Status = { wrestlerId: string; status: string };
@@ -371,7 +372,7 @@ export default function ScratchSheetTab({
 
   const pages = meet.meetTeams.flatMap((mt) => {
     const names = payload.wrestlers
-      .filter(w => w.teamId === mt.team.id && !absentIds.has(w.id))
+      .filter(w => w.active && w.teamId === mt.team.id && !absentIds.has(w.id))
       .sort((a, b) => {
         const lastCmp = a.last.localeCompare(b.last, undefined, { sensitivity: "base" });
         if (lastCmp !== 0) return lastCmp;
