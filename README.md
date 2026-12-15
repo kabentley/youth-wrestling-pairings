@@ -1,70 +1,36 @@
 # Wrestling Scheduler
 
-A full-stack web application for scheduling **youth wrestling dual and quad meets**.
+A web application for managing youth wrestling rosters, meets, attendance, pairings, and results.
 
-Supports:
-- 2–4 teams per meet
-- Fair matchup generation with age/weight/experience constraints
-- Manual pairing overrides
-- Mat assignment and drag‑and‑drop mat boards
-- CSV roster import with safe upserts
-- Authentication with username/password
-- SQLite for local dev/tests, Postgres for production (Vercel)
+- Meets with 2–5 teams
+- Pairing generation with age, weight, experience, and skill constraints
+- Manual pairing adjustments, mat assignments, and mat boards
+- Roster imports that create or update wrestlers
+- Parent attendance responses and published match views
+- Admin, coach, parent, and table worker roles
+- SQLite for local development and tests; PostgreSQL for production
 
-## Quick start (local)
+## Local setup
 
-```bash
+Use Node.js 22 LTS and npm for local development and tests. Run these commands from the repository root in PowerShell:
+
+```powershell
 npm install
-cp .env.example .env
-npm run db:sqlite
-npx prisma migrate dev --name init
-npm run seed
+Copy-Item .env.example .env
+npm run prisma:generate:sqlite
+npm run db:push:sqlite
+npx tsx prisma/seed.ts
 npm run dev
 ```
 
-Login: `admin / admin1234`
+Open [localhost:3000](http://localhost:3000). The default seeded login is `admin` / `admin1234`. Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env` before seeding to use different credentials. Seeding leaves an existing admin account unchanged.
 
-## Docs
-- Programmer: PROGRAMMER.md
-- User: USER_GUIDE.md
+Use a unique `NEXTAUTH_SECRET` before sharing or deploying the app. The checked-in migration history is for PostgreSQL, so SQLite setup uses `db push` instead of `migrate dev`.
 
-- Admin guide: ADMIN_GUIDE.md
+## Documentation
 
-## Prod DB backup and dev restore
-
-Use this when you need prod-like data locally for debugging.
-
-Prereqs:
-- PostgreSQL client tools installed (`pg_dump`, `pg_restore`) and on PATH
-- `PROD_DATABASE_URL` set to production Postgres connection string
-- `DEV_DATABASE_URL` set to your local/dev Postgres database
-
-Commands:
-
-```bash
-# 1) Create a backup file in /backups
-npm run db:backup:prod
-
-# 2) Restore a specific backup file to dev Postgres
-npm run db:restore:dev:from-backup -- --in backups/prod-YYYYMMDDTHHMMSSZ.dump
-
-# Or do both steps in one command (temp file; add -- --keep to keep dump)
-npm run db:refresh:dev:from-prod
-```
-
-After restore, run the app against Postgres:
-
-```bash
-npm run dev:pg
-```
-
-If you do not want to run local Postgres, refresh your local SQLite DB directly from prod:
-
-```bash
-# Uses PROD_DATABASE_URL as source and DATABASE_URL/SQLITE_DATABASE_URL as SQLite target.
-# By default it also creates a backup copy of your current SQLite file under /backups.
-npm run db:refresh:sqlite:from-prod
-```
-
-## Admin
-Admins can manage users at `/admin/users`.
+- [User guide](USER_GUIDE.md): attendance, rosters, meets, and results
+- [Admin guide](ADMIN_GUIDE.md): accounts, league settings, and email delivery
+- [Programmer guide](PROGRAMMER.md): development, testing, deployment, and database operations
+- [Contributing](CONTRIBUTING.md): contribution workflow and validation
+- [License](LICENSE) and [copyright](COPYRIGHT.md)

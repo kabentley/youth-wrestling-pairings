@@ -1,145 +1,57 @@
 # Admin Guide
 
-This guide is for **league administrators** who manage users, security, and system setup.
+League administrators manage accounts, teams, league settings, pairing defaults, and email delivery. For setup, deployment, and backups, see the [programmer guide](PROGRAMMER.md).
 
----
+## Admin accounts
 
-## Admin Responsibilities
+The [local setup](README.md#local-setup) creates an admin if the configured username does not already exist. Defaults are `admin` / `admin1234`.
 
-As an admin you can:
-- Create and manage user accounts
-- Reset passwords
-- Import and correct rosters
-- Prepare demo or production databases
-- Deploy the application
+Set these values in `.env` before seeding to customize the account:
 
----
-
-## Admin Accounts
-
-### Default admin
-When you run:
-
-```bash
-npm run seed
-```
-
-An admin account is created if it does not already exist.
-
-Defaults:
-- Username: `admin`
-- Password: `admin1234`
-
-Override using environment variables **before seeding**:
-```bash
+```dotenv
 ADMIN_USERNAME="youradmin"
 ADMIN_PASSWORD="strongpassword"
+ADMIN_EMAIL="admin@example.com"
+ADMIN_PHONE=""
 ```
 
----
+Seeding does not update an existing account's password. Use account management to change it. Replace default credentials before making the application available to other users.
 
-## User Management
+## User and league management
 
-### Create a user
-Use **Admin → Users** in the app to create accounts with a username, temp password, and role.
+Open **Admin** at `/admin`. Its tabs include Users, Teams, Head Coaches, League, Pairings, and Notifications where available.
 
----
+- Use **Users** to create accounts, manage roles and team assignments, and reset passwords.
+- Use **Teams** and **Head Coaches** to manage teams and coaching assignments.
+- Use **League** to configure league information and parent self-signup.
+- Use **Pairings** to configure league pairing settings.
+- Use **Notifications** to configure email delivery and inspect notification records.
 
-## CSV Imports (Admin Tips)
+Coaches can manage their team's parents, coaches, and table workers through **Team Settings**. Parents can create accounts only when self-signup is enabled.
 
-- CSV imports are **safe to re-run**
-- Matching is done by:
-  - First name
-  - Last name
-  - Team
-- Import updates weight/experience/skill only
-- Import does **not** delete wrestlers or change active status
+## Roster imports
 
-### Recommended workflow
-1. Import initial roster
-2. Re-import updated weigh-in CSVs
-3. Verify counts on team roster pages
+Roster imports match wrestlers by team and trimmed, case-insensitive first and last names. Existing matches can update weight, birthdate, experience, skill, and sex when supplied. New names create new wrestlers.
 
----
+Imports do not delete wrestlers or change existing active status. Re-importing the same data avoids duplicate records, but missing experience and skill values use defaults; review the source file before importing an update.
 
-## Database Management
+Import the initial roster, re-import updated weigh-in data as needed, and verify roster counts and changed fields afterward. A changed name may create a new record.
 
-### SQLite (local)
-Files:
-- `prisma/dev.db`
-- `prisma/e2e.db`
+## Meets and results
 
-Reset:
-```bash
-npm run dev:sqlite:reset
-```
+See the [user guide](USER_GUIDE.md#meets) for the meet workflow. Coaches, table workers, and admins can enter results. Coaches and table workers must belong to a participating team. Results become read-only when marked complete.
 
----
+## Email delivery
 
-### Postgres (Docker / Prod)
+Choose the delivery mode in **Admin → Notifications**:
 
-Start local Postgres:
-```bash
-npm run pg:up
-```
+- **None** disables app email.
+- **Log** records email without sending it.
+- **Whitelist** sends only to approved addresses.
+- **Everyone** sends to all recipients.
 
-Reset Postgres DB:
-```bash
-npm run dev:pg:reset
-```
+For development or a trial run, use **Log** and inspect notification records. Sending email requires SendGrid configuration; see the [deployment instructions](PROGRAMMER.md#deployment).
 
----
+## Operational care
 
-## Deployment (Vercel)
-
-### Required environment variables
-- `DATABASE_URL`
-- `NEXTAUTH_URL`
-- `NEXTAUTH_SECRET`
-- `ADMIN_USERNAME` (optional)
-- `ADMIN_PASSWORD` (optional)
-
-### Build process
-Vercel runs:
-```bash
-npm run vercel-build
-```
-
-Which:
-1. Switches Prisma to Postgres
-2. Generates client
-3. Applies migrations
-4. Builds Next.js
-
----
-
-## Backups
-
-### Recommended
-- Enable automated backups on Postgres provider
-- Export CSV rosters before major edits
-- Keep migrations under version control
-
----
-
-## Security Best Practices
-
-- Rotate `NEXTAUTH_SECRET` periodically
-- Do not reuse admin passwords
-- Restrict DB access credentials
-
----
-
-## Planned Admin Enhancements
-
-Future improvements may include:
-- Admin UI for users
-- Role-based access control (RBAC)
-- Audit logs
-
-
-## Results entry
-
-Coaches/Admins can enter results on the meet page. Results are stored on each bout.
-
-If you want PARENT accounts to enter results, change RBAC so the results endpoint requires PARENT instead of COACH (not recommended).
+Use unique admin passwords and a unique `NEXTAUTH_SECRET`, restrict database credentials, and enable your PostgreSQL provider's automated backups. Export rosters before major changes. Restores and refreshes replace target data; follow the [backup instructions](PROGRAMMER.md#backups-and-development-refreshes) and verify the target first.

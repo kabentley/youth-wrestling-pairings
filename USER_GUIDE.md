@@ -8,7 +8,7 @@ Use your username and password on `/auth/signin`.
 
 - If parent self-signup is enabled by an admin, the sign-in page shows **Create New Account**.
 - If parent self-signup is disabled, parents must get an account from an admin or coach.
-- If you forget your password, use the reset-code flow from the sign-in area.
+- If you forget your password, ask an admin or your team's coach to reset it.
 
 ## Home
 
@@ -22,7 +22,7 @@ After signing in, the home page can show:
 
 - `PARENT` users use **My Wrestlers**, **Attendance**, and **Today**
 - `COACH` users can manage meets, rosters, results, and team settings
-- `TABLE_WORKER` users have limited meet access
+- `TABLE_WORKER` users have limited meet access and can enter results for meets involving their team
 - `ADMIN` users can manage league settings, users, and teams
 
 ## My Wrestlers
@@ -67,6 +67,7 @@ Coaches and admins use the Meets area to run events.
 ### Meet workflow
 
 - `ATTENDANCE`: parents respond for their wrestlers
+- `DRAFT`: coaches/admins generate and adjust pairings
 - `READY_FOR_CHECKIN`: meet is ready for event-day check-in
 - `PUBLISHED`: parents can see published bouts and results
 
@@ -82,7 +83,8 @@ Depending on role and phase, coaches/admins can:
 
 ## Results
 
-On a meet page, each bout has a **Result** section.
+Coaches, table workers, and admins use the results screen to enter bout results.
+Coaches and table workers must belong to a team participating in the meet.
 
 You can record:
 
@@ -92,7 +94,8 @@ You can record:
 - Period
 - Time
 
-Saved results appear in parent views and match history.
+Saved results appear in parent views and match history. Results become read-only
+when the meet's results are marked complete.
 
 ## Team Settings
 
