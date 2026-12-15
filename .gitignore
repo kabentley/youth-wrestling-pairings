@@ -22,3 +22,8 @@ backups/
 
 # local test fixtures
 testdata/
+.env.production
+
+# browser test output
+test-results/
+playwright-report/

@@ -1,33 +1,40 @@
 import { test, expect } from "@playwright/test";
 
-import { resetDb, login } from "./helpers";
+import { resetDb, login, testDb } from "./helpers";
 
-test.beforeEach(async () => {
-  await resetDb();
-});
+test.beforeEach(resetDb);
 
-test("create a team and add wrestlers", async ({ page }) => {
+test("create a team and add a wrestler", async ({ page }) => {
   await login(page);
-
+  await page.goto("/admin?tab=teams");
+  await page.getByRole("button", { name: "Add New Team" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add New Team" });
+  await dialog.getByPlaceholder("Team name").fill("Tigers");
+  await dialog.getByPlaceholder("Symbol (2-4)").fill("TIG");
+  await dialog.getByRole("button", { name: "Add Team", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "Tigers" })).toBeVisible();
   await page.goto("/rosters");
-
-  await page.getByPlaceholder("Team name").fill("Tigers");
-  await page.getByRole("button", { name: "Add" }).click();
-
-  await expect(page.getByRole("link", { name: "Tigers" })).toBeVisible();
-
-  await page.getByRole("link", { name: "Tigers" }).click();
-  await expect(page.getByRole("heading", { name: "Team Wrestlers" })).toBeVisible();
-
-  await page.getByPlaceholder("First").fill("Jason");
-  await page.getByPlaceholder("Last").fill("Nolf");
-  await page.getByPlaceholder("Weight").fill("52");
-  await page.locator('input[type="date"]').fill("2015-03-11");
-  await page.getByPlaceholder("Exp").fill("1");
-  await page.getByPlaceholder("Skill 0-5").fill("3");
-
-  await page.getByRole("button", { name: "Add Wrestler" }).click();
-
-  await expect(page.getByText("Jason Nolf")).toBeVisible();
-  await expect(page.getByText("52")).toBeVisible();
+  await page.locator("select.team-picker").selectOption({ label: "TIG - Tigers" });
+  await expect(page.getByText("No wrestlers yet.", { exact: true })).toBeVisible();
+  const row = page.locator("tr.new-row").first();
+  await row.getByPlaceholder("First", { exact: true }).fill("Jason");
+  await row.getByPlaceholder("Last", { exact: true }).fill("Nolf");
+  await row.getByPlaceholder("Weight", { exact: true }).fill("52");
+  await row.locator('input[type="date"]').fill("2015-03-11");
+  await row.getByPlaceholder("Exp", { exact: true }).fill("1");
+  await row.getByPlaceholder("Skill", { exact: true }).fill("3");
+  await expect(row.getByPlaceholder("First", { exact: true })).toHaveValue("Jason");
+  await row.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Save Changes", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Save Changes", exact: true })).not.toBeVisible();
+  await page.reload();
+  const saved = page.locator(".roster-scroll tr");
+  await expect(saved.getByPlaceholder("First", { exact: true })).toHaveValue("Jason");
+  await expect(saved.getByPlaceholder("Weight", { exact: true })).toHaveValue("52");
+  const db = testDb();
+  try {
+    expect(await db.wrestler.count()).toBe(1);
+    expect(await db.wrestler.findFirst()).toMatchObject({ first: "Jason", last: "Nolf", weight: 52, experienceYears: 1, skill: 3 });
+  } finally { await db.$disconnect(); }
 });
