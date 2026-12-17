@@ -439,6 +439,11 @@ export default function AppHeader({
                 Help
               </a>
             ) : null}
+            {(user.role === "COACH" || user.role === "ADMIN") && (
+              <a href="/feedback" className="app-header-link">
+                Feedback
+              </a>
+            )}
             <button
               onClick={async () => {
                 try {

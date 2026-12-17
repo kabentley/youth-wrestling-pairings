@@ -322,6 +322,8 @@ model User {
   rejectedPairs MeetRejectedPair[] @relation("MeetRejectedPairCreatedBy")
   meetCheckpoints MeetCheckpoint[] @relation("MeetCheckpointCreatedBy")
   completedTeamCheckins MeetTeam[] @relation("MeetTeamCheckinCompletedBy")
+  feedbackThread FeedbackThread?
+  feedbackMessages FeedbackMessage[]
   notificationLogs NotificationLog[]
   children      UserChild[]
 
@@ -406,4 +408,32 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+// Private conversations between a submitting coach and league admins.
+model FeedbackThread {
+  id String @id @default(cuid())
+  subject String
+  status String @default("OPEN")
+  authorId String? @unique
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String
+  teamLabel String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  messages FeedbackMessage[]
+  @@index([authorId, updatedAt])
+  @@index([status, updatedAt])
+}
+model FeedbackMessage {
+  id String @id @default(cuid())
+  threadId String
+  thread FeedbackThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorId String?
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String
+  authorRole String
+  body String
+  createdAt DateTime @default(now())
+  @@index([threadId, createdAt])
 }

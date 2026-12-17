@@ -107,6 +107,10 @@ Coaches use `/coach/my-team` to manage team-level data.
 - Create and manage parents, coaches, and table workers
 - Import parent accounts in bulk
 
+## App feedback
+
+Coaches and admins can open **Feedback** in the header, immediately before **Sign out**. Everyone shares one conversation. Enter a **Comment** and select **Post comment**. Each comment displays the author's name, current team, and date/time in Eastern time. Use **Refresh** to see new comments. Parents and table workers cannot access feedback. Comments do not send email notifications.
+
 ## Account
 
 Use `/account` to update your own profile details such as name, email, phone, team assignment, and password where permitted.

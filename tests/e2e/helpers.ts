@@ -16,6 +16,7 @@ export async function resetDb() {
   const db = testDb();
   try {
     // Delete child tables first due to FKs
+    await db.feedbackThread.deleteMany();
     await db.bout.deleteMany();
     await db.meetTeam.deleteMany();
     await db.meet.deleteMany();
