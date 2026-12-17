@@ -2,7 +2,8 @@ import path from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = Number(process.env.PORT ?? 3005);
+// Keep automated tests off the local app's port so open browser tabs never see test data.
+const PORT = Number(process.env.E2E_PORT ?? 3006);
 const DATABASE_URL = `file:${path.resolve("prisma/e2e.db").replace(/\\/g, "/")}`;
 // Never inherit a development or production database for destructive test setup.
 process.env.DATABASE_URL = DATABASE_URL;
@@ -24,7 +25,7 @@ export default defineConfig({
   },
   webServer: {
     command: `npm run dev -- --webpack -p ${PORT}`,
-    env: { DATABASE_URL, NEXTAUTH_URL: process.env.NEXTAUTH_URL, NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET, NEXT_TELEMETRY_DISABLED: "1" },
+    env: { DATABASE_URL, NEXTAUTH_URL: process.env.NEXTAUTH_URL, NEXTAUTH_SECRET: process.env.NEXTAUTH_SECRET, NEXT_TELEMETRY_DISABLED: "1", E2E_BUILD: "1" },
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 120_000,

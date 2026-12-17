@@ -13,6 +13,7 @@ const dumpAllowedOrigins = (value) => {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.E2E_BUILD === "1" ? ".next-e2e" : ".next",
   allowedDevOrigins:
     typeof process.env.ALLOWED_DEV_ORIGINS === "string"
       ? dumpAllowedOrigins(process.env.ALLOWED_DEV_ORIGINS)
