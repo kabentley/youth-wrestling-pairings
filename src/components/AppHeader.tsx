@@ -441,7 +441,7 @@ export default function AppHeader({
             ) : null}
             {(user.role === "COACH" || user.role === "ADMIN") && (
               <a href="/feedback" className="app-header-link">
-                Feedback <span style={{ marginLeft: 3, padding: "1px 4px", borderRadius: 6, background: "#2563eb", color: "#fff", fontSize: 9, fontWeight: 700, verticalAlign: "middle" }}>New</span>
+                Feedback
               </a>
             )}
             <button
