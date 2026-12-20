@@ -5,6 +5,7 @@ import {
   classifyDecisionTypeFromScore,
   formatCompactResultSummary,
   formatResultPeriod,
+  formatResultTypeLabel,
   isValidResultTime,
   isOvertimeResultPeriod,
   normalizeResultType,
@@ -188,15 +189,38 @@ describe("resultEntry", () => {
     });
   });
 
-  it("requires comments for DQ and forfeit", () => {
+  it("requires a comment for DQ", () => {
     expect(validateBoutResult({ winnerId: "w1", type: "DQ", notes: "Illegal slam" })).toEqual({
       ok: true,
       value: { winnerId: "w1", type: "DQ", score: null, period: null, time: null, notes: "Illegal slam" },
     });
 
-    expect(validateBoutResult({ winnerId: "w1", type: "FOR", notes: "" })).toEqual({
+    expect(validateBoutResult({ winnerId: "w1", type: "DQ", notes: "" })).toEqual({
       ok: false,
-      error: "Enter a comment for forfeit results.",
+      error: "Enter a comment for DQ results.",
     });
+  });
+
+  it("accepts a forfeit with a blank comment", () => {
+    expect(validateBoutResult({ winnerId: "w1", type: "FOR", notes: "  " })).toEqual({
+      ok: true,
+      value: { winnerId: "w1", type: "FOR", score: null, period: null, time: null, notes: null },
+    });
+  });
+
+  it("displays existing forfeits as FFT and keeps FOR as the saved code", () => {
+    expect(formatResultTypeLabel("FOR")).toBe("Forfeit (FFT)");
+    expect(validateBoutResult({ winnerId: "w1", type: "FFT", notes: "Opponent forfeited" })).toEqual({
+      ok: true,
+      value: { winnerId: "w1", type: "FOR", score: null, period: null, time: null, notes: "Opponent forfeited" },
+    });
+  });
+
+  it("records an injury default without requiring a score or comment", () => {
+    expect(validateBoutResult({ winnerId: "w1", type: "INJ" })).toEqual({
+      ok: true,
+      value: { winnerId: "w1", type: "INJ", score: null, period: null, time: null, notes: null },
+    });
+    expect(formatCompactResultSummary({ type: "INJ" })).toBe("Inj. Def.");
   });
 });

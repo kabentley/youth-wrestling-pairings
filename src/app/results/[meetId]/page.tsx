@@ -8,12 +8,14 @@ import { DEFAULT_MAT_RULES } from "@/lib/matRules";
 import {
   buildWinnerLoserScore,
   formatCompactResultSummary,
+  formatResultTypeLabel,
   isOvertimeResultPeriod,
   isValidResultTime,
   isValidResultPeriod,
   normalizeResultType,
   parseWinnerLoserScore,
   PERIOD_OPTIONS,
+  RESULT_TYPES,
   type ResultType,
   validateBoutResult,
 } from "@/lib/resultEntry";
@@ -59,14 +61,7 @@ type ResultSnapshot = {
   notes: string | null;
 };
 
-const TYPE_OPTIONS: Array<{ value: ResultType; label: string }> = [
-  { value: "DEC", label: "DEC" },
-  { value: "MAJ", label: "MAJ" },
-  { value: "TF", label: "TF" },
-  { value: "FALL", label: "FALL" },
-  { value: "DQ", label: "DQ" },
-  { value: "FOR", label: "No Match" },
-];
+const TYPE_OPTIONS = RESULT_TYPES.map((value) => ({ value, label: formatResultTypeLabel(value) }));
 const OVERTIME_PERIOD_OPTIONS = PERIOD_OPTIONS.filter((option) => isOvertimeResultPeriod(option.value));
 
 function trimNullable(value?: string | null) {
@@ -226,7 +221,6 @@ function getRowValidationState(bout: BoutRow) {
   const loserScore = parseScoreInputValue(bout.resultLoserScoreInput);
   const usesScore = type === "DEC" || type === "MAJ" || type === "TF";
   const usesPeriod = type === "FALL" || type === "TF" || type === "DEC";
-  const usesNotes = type === "DQ" || type === "FOR";
   const scoreMargin = winnerScore !== null && loserScore !== null ? winnerScore - loserScore : null;
 
   const winnerScoreInvalid = usesScore && (
@@ -248,7 +242,7 @@ function getRowValidationState(bout: BoutRow) {
   const periodInvalid = type === "DEC"
     ? bout.resultPeriod !== null && !isOvertimeResultPeriod(bout.resultPeriod)
     : usesPeriod && bout.resultPeriod !== null && !isValidResultPeriod(bout.resultPeriod);
-  const notesInvalid = usesNotes && !trimNullable(bout.resultNotes);
+  const notesInvalid = type === "DQ" && !trimNullable(bout.resultNotes);
 
   return {
     winnerScoreInvalid,

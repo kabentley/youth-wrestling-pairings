@@ -1,4 +1,4 @@
-export const RESULT_TYPES = ["DEC", "MAJ", "TF", "FALL", "DQ", "FOR"] as const;
+export const RESULT_TYPES = ["DEC", "MAJ", "TF", "FALL", "DQ", "INJ", "FOR"] as const;
 /** Shared period choices stored as numeric codes in the database. */
 export const PERIOD_OPTIONS = [
   { value: 1, label: "1" },
@@ -92,7 +92,15 @@ export function normalizeResultType(value?: string | null): ResultType | null {
   const upper = trimmed.toUpperCase();
   if (upper === "PIN") return "FALL";
   if (upper === "MAJOR") return "MAJ";
+  if (upper === "FFT") return "FOR";
   return RESULT_TYPES.includes(upper as ResultType) ? (upper as ResultType) : null;
+}
+
+export function formatResultTypeLabel(type?: string | null) {
+  const code = type?.trim().toUpperCase() ?? "";
+  if (code === "FOR" || code === "FFT") return "Forfeit (FFT)";
+  if (code === "INJ") return "Inj. Def.";
+  return code;
 }
 
 export function isValidResultTime(value?: string | null) {
@@ -131,6 +139,7 @@ export function formatCompactResultSummary(input: Pick<BoutResultInput, "type" |
   if (type === "TF") return core ? `${core} (TF)` : "TF";
   if (type === "FOR") return core ? `${core} (forfeit)` : "forfeit";
   if (type === "DQ") return core ? `${core} (DQ)` : "DQ";
+  if (type === "INJ") return formatResultTypeLabel(type);
   return core;
 }
 
@@ -267,9 +276,8 @@ export function validateBoutResult(input: BoutResultInput): ValidationResult {
     };
   }
 
-  if (!notes) {
-    const resultLabel = type === "DQ" ? "DQ" : "forfeit";
-    return { ok: false, error: `Enter a comment for ${resultLabel} results.` };
+  if (type === "DQ" && !notes) {
+    return { ok: false, error: "Enter a comment for DQ results." };
   }
   if (period !== null) return { ok: false, error: "Period is only used for falls and technical falls." };
   if (score) return { ok: false, error: "Score is only used for decision and technical fall results." };
