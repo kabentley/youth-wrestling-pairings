@@ -2,10 +2,8 @@ import { DAYS_PER_YEAR } from "./constants";
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
-// Allowance units are percentage points applied to the base weight-diff percentage.
-const AGE_ALLOWANCE_PCT_PER_YEAR = 0.5;
-const EXPERIENCE_ALLOWANCE_PCT_PER_YEAR = 0.25;
-const SKILL_ALLOWANCE_PCT_PER_POINT = 0.4;
+// Keep displayed deltas near the scale of existing bout scores.
+const DISPLAY_SCALE = 1 / 3;
 
 export type PairingInput = {
   weight: number;
@@ -25,9 +23,10 @@ export type PairingScoreDetails = {
 };
 
 export type PairingScoreOptions = {
-  ageAllowancePctPerYear?: number;
-  experienceAllowancePctPerYear?: number;
-  skillAllowancePctPerPoint?: number;
+  pairingWeightFactor?: number;
+  pairingAgeFactor?: number;
+  pairingExperienceFactor?: number;
+  pairingSkillFactor?: number;
 };
 
 /**
@@ -50,8 +49,8 @@ export function weightPctDiff(a: number, b: number) {
  * Returns a signed fairness score from wrestler A's perspective.
  *
  * Sign: positive means A has the advantage; negative means B has the advantage.
- * Magnitude: base weight % difference (lighter as denominator) adjusted by
- * signed allowances for age, experience, and skill.
+ * Ranking uses the sum of weighted absolute differences. The displayed score
+ * scales that magnitude and takes its sign from the weighted signed differences.
  */
 export function pairingScore(a: PairingInput, b: PairingInput, options?: PairingScoreOptions) {
   const wDiff = b.weight - a.weight;
@@ -63,24 +62,27 @@ export function pairingScore(a: PairingInput, b: PairingInput, options?: Pairing
   const base = Math.min(a.weight, b.weight);
   const signedWeightPct = base <= 0 ? 999 : (100 * (a.weight - b.weight)) / base;
 
-  let allowancePct = 0;
-  const ageAllowance = options?.ageAllowancePctPerYear ?? AGE_ALLOWANCE_PCT_PER_YEAR;
-  const expAllowance = options?.experienceAllowancePctPerYear ?? EXPERIENCE_ALLOWANCE_PCT_PER_YEAR;
-  const skillAllowance = options?.skillAllowancePctPerPoint ?? SKILL_ALLOWANCE_PCT_PER_POINT;
-  allowancePct += (ageGapDays / DAYS_PER_YEAR) * ageAllowance;
-  allowancePct += (a.experienceYears - b.experienceYears) * expAllowance;
-  allowancePct += (a.skill - b.skill) * skillAllowance;
-
-  const effectiveWeightPct = signedWeightPct + allowancePct;
+  const pairingWeightFactor = options?.pairingWeightFactor ?? 1;
+  const pairingAgeFactor = options?.pairingAgeFactor ?? 1;
+  const pairingExperienceFactor = options?.pairingExperienceFactor ?? 4;
+  const pairingSkillFactor = options?.pairingSkillFactor ?? 15;
+  const rankingScore = pairingWeightFactor * wPct + pairingAgeFactor * Math.abs(ageGapDays) / DAYS_PER_YEAR
+    + pairingExperienceFactor * Math.abs(expGap) + pairingSkillFactor * Math.abs(skillGap);
+  const signedDelta = pairingWeightFactor * signedWeightPct + pairingAgeFactor * ageGapDays / DAYS_PER_YEAR
+    - pairingExperienceFactor * expGap - pairingSkillFactor * skillGap;
+  const direction = Math.sign(signedDelta) || Math.sign(signedWeightPct)
+    || Math.sign(ageGapDays) || Math.sign(-expGap) || Math.sign(-skillGap) || 1;
+  const effectiveWeightPct = direction * rankingScore * DISPLAY_SCALE;
   return {
     score: effectiveWeightPct,
+    rankingScore,
     details: {
       wDiff,
       wPct,
       ageGapDays,
       expGap,
       skillGap,
-      allowancePct,
+      allowancePct: signedDelta - signedWeightPct,
       effectiveWeightPct,
     } satisfies PairingScoreDetails,
   };

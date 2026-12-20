@@ -5,6 +5,7 @@ import { assignMatsForMeet } from "@/lib/assignMats";
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
 import type { MeetCheckpointPayload } from "@/lib/meetCheckpoints";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { normalizeMeetPhase } from "@/lib/meetPhase";
 import { buildMeetStatusAttribution } from "@/lib/meetStatusAttribution";
 import { requireAnyRole } from "@/lib/rbac";
@@ -78,12 +79,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
     select: {
       deletedAt: true,
       status: true,
-      homeTeam: { select: { headCoachId: true } },
       meetTeams: { select: { teamId: true, team: { select: { id: true, name: true, symbol: true } } } },
-      lockAccesses: {
-        where: { userId: user.id },
-        select: { userId: true },
-      },
     },
   });
   if (!meet || meet.deletedAt) {
@@ -93,8 +89,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
     return NextResponse.json({ error: "Scratches are only available during Check-in." }, { status: 400 });
   }
 
-  const isCoordinator = Boolean(meet.homeTeam?.headCoachId) && meet.homeTeam?.headCoachId === user.id;
-  const hasCoordinatorGrant = meet.lockAccesses.length > 0;
+  const isCoordinator = (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator;
+  const canManageAnyTeam = user.role === "ADMIN" || isCoordinator;
+  const meetTeamIds = new Set(meet.meetTeams.map((entry) => entry.teamId));
+  if (!canManageAnyTeam && (!user.teamId || !meetTeamIds.has(user.teamId))) {
+    return NextResponse.json({ error: "Only coaches of participating teams can manage scratches." }, { status: 403 });
+  }
   const wrestlerIds = changes.map((change) => change.wrestlerId);
   const wrestlers = wrestlerIds.length > 0
     ? await db.wrestler.findMany({
@@ -106,7 +106,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
     return NextResponse.json({ error: "Wrestler not found." }, { status: 404 });
   }
 
-  const meetTeamIds = new Set(meet.meetTeams.map((entry) => entry.teamId));
   for (const wrestler of wrestlers) {
     if (!meetTeamIds.has(wrestler.teamId)) {
       return NextResponse.json({ error: "Wrestler is not in this meet." }, { status: 400 });
@@ -115,17 +114,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
   if (completeTeamId && !meetTeamIds.has(completeTeamId)) {
     return NextResponse.json({ error: "Team is not in this meet." }, { status: 400 });
   }
-  const canManageAnyTeam = user.role === "ADMIN" || isCoordinator;
   if (!canManageAnyTeam) {
-    if (user.role !== "COACH" || !user.teamId) {
-      return NextResponse.json({ error: "You are not authorized to manage scratches." }, { status: 403 });
-    }
-    if (!hasCoordinatorGrant) {
-      return NextResponse.json(
-        { error: "Coaches need edit access from the Meet Coordinator to enter scratches." },
-        { status: 403 },
-      );
-    }
     const unauthorizedWrestler = wrestlers.find((wrestler) => wrestler.teamId !== user.teamId);
     if (unauthorizedWrestler) {
       return NextResponse.json(

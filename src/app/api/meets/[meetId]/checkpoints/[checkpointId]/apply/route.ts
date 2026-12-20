@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
 import { buildTeamSignature } from "@/lib/meetCheckpoints";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { getMeetLockError, requireMeetLock } from "@/lib/meetLock";
 import { requireRole } from "@/lib/rbac";
 
@@ -72,8 +73,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ meetId
       { status: 400 },
     );
   }
-  const coordinatorId = meet.homeTeam?.headCoachId ?? null;
-  if (!coordinatorId || coordinatorId !== user.id) {
+  if (!(await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator) {
     return NextResponse.json(
       { error: "Only the Meet Coordinator can apply checkpoints." },
       { status: 403 },

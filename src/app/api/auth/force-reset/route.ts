@@ -43,10 +43,22 @@ export async function POST(req: Request) {
   }
 
   if (!userId) {
+    let actingAs = false;
     try {
-      ({ userId } = await requireSession());
+      const auth = await requireSession();
+      if (auth.session?.actingAs) {
+        actingAs = true;
+      } else {
+        userId = auth.userId;
+      }
     } catch {
       userId = undefined;
+    }
+    if (actingAs) {
+      return NextResponse.json(
+        { error: "Passwords cannot be changed while using the app as another user." },
+        { status: 403 },
+      );
     }
   }
 

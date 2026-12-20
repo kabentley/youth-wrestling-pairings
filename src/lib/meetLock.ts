@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { normalizeMeetPhase } from "@/lib/meetPhase";
 
 /** Server-side lock lifetime for a meet (milliseconds). */
@@ -25,6 +26,7 @@ type MeetLockErrorPayload = {
  */
 export async function requireMeetLock(meetId: string, userId: string, userRole?: string) {
   const now = new Date();
+  const access = await getMeetCoordinatorAccess(meetId, userId);
   const meet = await db.meet.findUnique({
     where: { id: meetId },
     select: {
@@ -43,14 +45,25 @@ export async function requireMeetLock(meetId: string, userId: string, userRole?:
   }
 
   const meetStatus = normalizeMeetPhase(meet.status);
-  const coordinatorId = meet.homeTeam?.headCoachId ?? null;
+  if (access.delegationEnded && userRole !== "ADMIN") {
+    const ordinaryGrant = await db.meetLockAccess.findUnique({ where: { meetId_userId: { meetId, userId } } });
+    if (meetStatus !== "DRAFT" || !access.isParticipatingCoach || (access.hasAssignedCoordinator && !ordinaryGrant)) {
+      if (meet.lockedById === userId) {
+        await db.meet.updateMany({
+          where: { id: meetId, lockedById: userId },
+          data: { lockedById: null, lockedAt: null, lockExpiresAt: null },
+        });
+      }
+      throw new Error("MEET_DELEGATION_ENDED");
+    }
+  }
   const canEditThisPhase =
     meetStatus === "DRAFT" ||
     userRole === "ADMIN" ||
-    (Boolean(coordinatorId) && coordinatorId === userId);
+    access.isCoordinator;
   const hasImplicitCheckinLock =
     meetStatus === "READY_FOR_CHECKIN" &&
-    (userRole === "ADMIN" || (Boolean(coordinatorId) && coordinatorId === userId));
+    (userRole === "ADMIN" || access.isCoordinator);
 
   if (userRole && !canEditThisPhase) {
     const err = new Error("MEET_EDIT_FORBIDDEN");
@@ -96,6 +109,9 @@ export async function requireMeetLock(meetId: string, userId: string, userRole?:
  */
 export function getMeetLockError(err: unknown): MeetLockErrorPayload | null {
   if (!(err instanceof Error)) return null;
+  if (err.message === "MEET_DELEGATION_ENDED") {
+    return { status: 403, body: { error: "Coordinator access has been revoked." } };
+  }
   if (err.message === "MEET_NOT_FOUND") {
     return { status: 404, body: { error: "Meet not found" } };
   }

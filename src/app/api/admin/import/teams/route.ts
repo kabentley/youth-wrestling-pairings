@@ -42,6 +42,12 @@ type LeagueRow = {
   ageAllowancePctPerYear?: number | null;
   experienceAllowancePctPerYear?: number | null;
   skillAllowancePctPerPoint?: number | null;
+  pairingWeightFactor?: number | null;
+  pairingAgeFactor?: number | null;
+  pairingExperienceFactor?: number | null;
+  pairingSkillFactor?: number | null;
+  maxSkillGap?: number | null;
+  maxExperienceGapYears?: number | null;
   maxAgeGapYears?: number | null;
   maxWeightDiffPct?: number | null;
   logoType?: string | null;
@@ -96,6 +102,12 @@ export async function POST(req: Request) {
       ageAllowancePctPerYear: leagueRow.ageAllowancePctPerYear ?? undefined,
       experienceAllowancePctPerYear: leagueRow.experienceAllowancePctPerYear ?? undefined,
       skillAllowancePctPerPoint: leagueRow.skillAllowancePctPerPoint ?? undefined,
+      pairingWeightFactor: leagueRow.pairingWeightFactor ?? undefined,
+      pairingAgeFactor: leagueRow.pairingAgeFactor ?? undefined,
+      pairingExperienceFactor: leagueRow.pairingExperienceFactor ?? undefined,
+      pairingSkillFactor: leagueRow.pairingSkillFactor ?? undefined,
+      maxSkillGap: leagueRow.maxSkillGap,
+      maxExperienceGapYears: leagueRow.maxExperienceGapYears,
       maxAgeGapYears: leagueRow.maxAgeGapYears ?? undefined,
       maxWeightDiffPct: leagueRow.maxWeightDiffPct ?? undefined,
     };
@@ -110,6 +122,12 @@ export async function POST(req: Request) {
       leagueRow.ageAllowancePctPerYear != null ||
       leagueRow.experienceAllowancePctPerYear != null ||
       leagueRow.skillAllowancePctPerPoint != null ||
+      leagueRow.pairingWeightFactor != null ||
+      leagueRow.pairingAgeFactor != null ||
+      leagueRow.pairingExperienceFactor != null ||
+      leagueRow.pairingSkillFactor != null ||
+      leagueRow.maxSkillGap != null ||
+      leagueRow.maxExperienceGapYears != null ||
       leagueRow.maxAgeGapYears != null ||
       leagueRow.maxWeightDiffPct != null
     ) {

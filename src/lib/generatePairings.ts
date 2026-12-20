@@ -1,5 +1,6 @@
 import { MAX_MATCHES_PER_WRESTLER } from "./constants";
 import { db } from "./db";
+import { withinPairingDifferenceLimits } from "./pairingDifferenceLimits";
 import { pairingScore, weightPctDiff } from "./pairingScore";
 import { pairKey } from "./pairKey";
 
@@ -48,19 +49,21 @@ function daysBetween(a: Date, b: Date) {
  * - Builds a pool of active wrestlers, including only explicit attendees.
  * - Avoids duplicates against existing bouts in the meet.
  * - Filters candidates by age and weight caps.
- * - Ranks candidates by absolute pairing score (see `pairingScore`).
+ * - Ranks candidates by rankingScore (see `pairingScore`).
  *
  * Notes:
- * - `pairingScore` is signed, but auto-pairings compare by absolute value to
- *   find the closest match regardless of advantage direction.
+ * - The stored score is signed; rankingScore separately measures mismatch.
  * - This function writes created bouts to the database and returns a summary.
  */
 export async function generatePairingsForMeet(meetId: string, settings: PairingSettings) {
   const league = await db.league.findFirst({
     select: {
-      ageAllowancePctPerYear: true,
-      experienceAllowancePctPerYear: true,
-      skillAllowancePctPerPoint: true,
+      pairingWeightFactor: true,
+      pairingAgeFactor: true,
+      pairingExperienceFactor: true,
+      pairingSkillFactor: true,
+      maxSkillGap: true,
+      maxExperienceGapYears: true,
     },
   });
   const scoreOptions = league ?? undefined;
@@ -147,6 +150,7 @@ export async function generatePairingsForMeet(meetId: string, settings: PairingS
    * before scoring (age gap, weight gap, first-year rules, same-team rules).
    */
   function eligible(a: any, b: any, allowSameTeam: boolean) {
+    if (!withinPairingDifferenceLimits(a, b, league)) return false;
     if (!allowSameTeam && a.teamId === b.teamId) return false;
     if (settings.girlsWrestleGirls && a.isGirl !== b.isGirl) return false;
 
@@ -228,7 +232,7 @@ export async function generatePairingsForMeet(meetId: string, settings: PairingS
         const a = roundRoster[idx];
         const currentA = matchCounts.get(a.id) ?? 0;
         if (currentA >= targetMatches) continue;
-        let best: { b: typeof a; score: number } | null = null;
+        let best: { b: typeof a; score: number; rankingScore: number } | null = null;
         for (const b of pool) {
           if (a.id === b.id) continue;
           const currentB = matchCounts.get(b.id) ?? 0;
@@ -236,8 +240,8 @@ export async function generatePairingsForMeet(meetId: string, settings: PairingS
           if (!eligible(a, b, settings.allowSameTeamMatches)) continue;
           if (paired.has(pairKey(a.id, b.id))) continue;
           const d = pairingScore(a, b, scoreOptions ?? undefined);
-          if (!best || Math.abs(d.score) < Math.abs(best.score)) {
-            best = { b, score: d.score };
+          if (!best || d.rankingScore < best.rankingScore) {
+            best = { b, score: d.score, rankingScore: d.rankingScore };
           }
         }
         if (!best) continue;

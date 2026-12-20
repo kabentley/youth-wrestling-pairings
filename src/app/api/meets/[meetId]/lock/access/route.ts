@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { normalizeMeetPhase } from "@/lib/meetPhase";
 import { getAuthorizationErrorCode, requireMeetParticipant } from "@/lib/rbac";
 import { getUserFullName } from "@/lib/userName";
@@ -136,7 +137,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ meetId:
   const coordinatorId = meet.homeTeam?.headCoachId ?? null;
   const teamIds = [...buildMeetTeamIds(meet)];
   const { rows, grantedSet } = await loadCoachRows(teamIds, coordinatorId, meet.id);
-  const isCoordinator = Boolean(coordinatorId) && user.id === coordinatorId;
+  const coordinatorAccess = await getMeetCoordinatorAccess(meetId, user.id);
+  const isCoordinator = coordinatorAccess.isCoordinator;
+  const delegations = await db.meetCoordinatorAccess.findMany({ where: { meetId, revokedAt: null, user: { role: "COACH", teamId: meet.homeTeamId } }, include: { user: { select: { username: true, firstName: true, lastName: true } } } });
   const canManageEditAccess = isCoordinator || user.role === "ADMIN";
   const isMeetCoach = user.role === "COACH" && Boolean(user.teamId) && teamIds.includes(user.teamId ?? "");
   const isDraft = normalizeMeetPhase(meet.status) === "DRAFT";
@@ -151,6 +154,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ meetId:
           name: getUserFullName(meet.homeTeam.headCoach),
         }
       : null,
+    isCoordinator,
+    canManageCoordinators: coordinatorAccess.isOriginalCoordinator || user.role === "ADMIN",
+    delegationEnded: coordinatorAccess.delegationEnded,
+    coordinators: delegations.map(grant => ({ userId: grant.userId, name: getUserFullName(grant.user) ?? grant.user.username })),
     coordinatorAssigned: Boolean(coordinatorId),
     canManageLockAccess: canManageEditAccess,
     canAcquireLock,
@@ -193,7 +200,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
       { status: 400 },
     );
   }
-  const canManageEditAccess = user.id === coordinatorId || user.role === "ADMIN";
+  const canManageEditAccess = (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator || user.role === "ADMIN";
   if (!canManageEditAccess) {
     return NextResponse.json(
       { error: "Only the Meet Coordinator or an admin can change coach edit access." },
@@ -251,6 +258,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
       });
     }
 
+    const activeDelegates = await tx.meetCoordinatorAccess.findMany({
+      where: { meetId, revokedAt: null, user: { role: "COACH", teamId: meet.homeTeamId } },
+      select: { userId: true },
+    });
     const lockOwner = await tx.meet.findUnique({
       where: { id: meetId },
       select: { lockedById: true },
@@ -258,7 +269,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
     if (
       lockOwner?.lockedById &&
       lockOwner.lockedById !== coordinatorId &&
-      !allowedCoachSet.has(lockOwner.lockedById)
+      !allowedCoachSet.has(lockOwner.lockedById) &&
+      !activeDelegates.some(grant => grant.userId === lockOwner.lockedById)
     ) {
       await tx.meet.update({
         where: { id: meetId },

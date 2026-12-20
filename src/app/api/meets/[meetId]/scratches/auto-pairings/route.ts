@@ -4,6 +4,7 @@ import { assignMatsForMeet } from "@/lib/assignMats";
 import { db } from "@/lib/db";
 import { generateScratchPairingsForMeet } from "@/lib/generateScratchPairings";
 import { logMeetChange } from "@/lib/meetActivity";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { getMeetLockError, requireMeetLock } from "@/lib/meetLock";
 import { normalizeMeetPhase } from "@/lib/meetPhase";
 import { requireAnyRole } from "@/lib/rbac";
@@ -72,7 +73,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ meetId
     return NextResponse.json({ error: "Meet must have a home team before generating replacement matches." }, { status: 400 });
   }
 
-  const isCoordinator = Boolean(meet.homeTeam?.headCoachId) && meet.homeTeam?.headCoachId === user.id;
+  const isCoordinator = (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator;
   if (!isCoordinator && user.role !== "ADMIN") {
     return NextResponse.json(
       { error: "Only the Meet Coordinator or an admin can manage scratches." },

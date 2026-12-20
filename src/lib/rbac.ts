@@ -29,6 +29,7 @@ export async function requireSession() {
     select: { id: true, role: true, username: true, teamId: true, sessionVersion: true },
   });
   if (!user) throw new Error("UNAUTHORIZED");
+  if (session?.actingAs && user.role === "ADMIN") throw new Error("UNAUTHORIZED");
   const tokenVersion = (session?.user as any)?.sessionVersion as number | undefined;
   if (tokenVersion === undefined || tokenVersion !== user.sessionVersion) {
     throw new Error("UNAUTHORIZED");

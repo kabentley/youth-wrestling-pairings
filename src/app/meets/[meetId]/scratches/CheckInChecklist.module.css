@@ -1,0 +1,99 @@
+.checklist {
+  container-type: inline-size;
+  min-width: 0;
+  color: #243041;
+  font-size: 14px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+}
+
+.toolbar h3 {
+  font-size: 17px;
+  margin: 0;
+}
+
+.count {
+  color: #194d85;
+  font-weight: 700;
+}
+
+.toolbar input {
+  width: min(220px, 100%);
+  min-width: 0;
+  padding: 4px 8px;
+}
+
+.storageNote {
+  color: #526174;
+  font-size: 12px;
+}
+
+.roster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.roster li {
+  min-width: 0;
+}
+
+.roster label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.roster input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.roster span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@container (width >= 520px) {
+  .roster {
+    --columns: 2;
+    --rows: var(--rows-2);
+    grid-auto-flow: column;
+    grid-template-columns: repeat(var(--columns), minmax(0, 220px));
+    grid-template-rows: repeat(var(--rows), auto);
+  }
+}
+
+@container (width >= 740px) {
+  .roster { --columns: 3; --rows: var(--rows-3); }
+}
+
+@container (width >= 960px) {
+  .roster { --columns: 4; --rows: var(--rows-4); }
+}
+
+@container (width >= 1180px) {
+  .roster { --columns: 5; --rows: var(--rows-5); }
+}
+
+@container (width >= 1400px) {
+  .roster { --columns: 6; --rows: var(--rows-6); }
+}
+
+@container (width < 520px) {
+  .roster label { min-height: 36px; }
+  .toolbar input { font-size: 16px; }
+}

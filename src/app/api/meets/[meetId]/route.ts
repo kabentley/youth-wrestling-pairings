@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
 import { buildMeetCheckpointPayload, buildTeamSignature } from "@/lib/meetCheckpoints";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { parseMeetLocalDateTime } from "@/lib/meetDateTime";
 import { getMeetLockError, requireMeetLock } from "@/lib/meetLock";
 import {
@@ -202,8 +203,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
     }
   }
   if (body.status) {
-    const coordinatorId = current.homeTeam?.headCoachId ?? null;
-    const canChangePhase = user.role === "ADMIN" || (Boolean(coordinatorId) && coordinatorId === user.id);
+    const canChangePhase = user.role === "ADMIN" || (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator;
     if (!canChangePhase) {
       return NextResponse.json(
         { error: "Only the Meet Coordinator or an admin can change the meet phase." },

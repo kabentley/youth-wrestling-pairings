@@ -1,6 +1,7 @@
 
 declare module "next-auth" {
   interface Session {
+    actingAs?: { expired: boolean; canReturn: boolean };
     user?: {
       id?: string;
       username?: string | null;
@@ -18,6 +19,7 @@ declare module "next-auth" {
 
 declare module "next-auth/next" {
   interface Session {
+    actingAs?: { expired: boolean; canReturn: boolean };
     user?: {
       id?: string;
       username?: string | null;
@@ -30,6 +32,12 @@ declare module "next-auth/next" {
       sessionVersion?: number;
       mustResetPassword?: boolean;
     };
+  }
+}
+
+declare module "next-auth/jwt" {
+  interface JWT {
+    actingAs?: { userId: string; version: number; expiresAt: number };
   }
 }
 

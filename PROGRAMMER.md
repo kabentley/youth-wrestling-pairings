@@ -37,7 +37,7 @@ When changing the data model, update both schema sources and regenerate the clie
 | `npm run test:e2e` | Run browser tests |
 | `npm run test:all` | Run unit and browser tests |
 
-Use Node.js 22 LTS and install Chromium for browser tests with `npx playwright install chromium`. Playwright defaults to port 3005, starts its own server, and runs tests serially against this checkout's `prisma/e2e.db`. Global setup resets that test database with `db push`; each test seeds its own data with email delivery disabled. Development and production database settings are overridden for browser tests.
+Use Node.js 26 LTS and install Chromium for browser tests with `npx playwright install chromium`. Playwright defaults to port 3005, starts its own server, and runs tests serially against this checkout's `prisma/e2e.db`. Global setup resets that test database with `db push`; each test seeds its own data with email delivery disabled. Development and production database settings are overridden for browser tests.
 
 ## Database setup
 

@@ -11,7 +11,10 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: Request) {
-  const { userId } = await requireSession();
+  const { userId, session } = await requireSession();
+  if (session?.actingAs) {
+    return NextResponse.json({ error: "Passwords cannot be changed while using the app as another user." }, { status: 403 });
+  }
   const parsed = BodySchema.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid password." }, { status: 400 });

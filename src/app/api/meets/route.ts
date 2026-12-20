@@ -122,6 +122,7 @@ export async function GET() {
     include: {
       meetTeams: { include: { team: true } },
       homeTeam: { select: { headCoachId: true } },
+      coordinatorAccesses: { where: { userId: user.id, revokedAt: null }, select: { userId: true } },
       lockAccesses: { where: { userId: user.id }, select: { userId: true } },
       updatedBy: { select: { username: true } },
     },
@@ -149,7 +150,7 @@ export async function GET() {
   }
   return NextResponse.json(
     meets.map(meet => {
-      const { homeTeam, lockAccesses, ...meetWithoutAccessMeta } = meet;
+      const { homeTeam, lockAccesses, coordinatorAccesses, ...meetWithoutAccessMeta } = meet;
       const entry = lastChangeByMeet.get(meet.id);
       const coordinatorId = homeTeam?.headCoachId ?? null;
       const isCoordinator = Boolean(coordinatorId) && user.id === coordinatorId;
@@ -160,7 +161,7 @@ export async function GET() {
       const hasCoordinatorGrant = lockAccesses.length > 0;
       const isDraft = normalizeMeetPhase(meetWithoutAccessMeta.status) === "DRAFT";
       const canStartEditing =
-        user.role === "ADMIN" || isCoordinator || (isDraft && isCoachOnMeetTeam && (!coordinatorId || hasCoordinatorGrant));
+        user.role === "ADMIN" || isCoordinator || (isCoachOnMeetTeam && user.teamId === meet.homeTeamId && coordinatorAccesses.length > 0) || (isDraft && isCoachOnMeetTeam && (!coordinatorId || hasCoordinatorGrant));
       const canDelete = user.role === "ADMIN" || isCoordinator;
       return {
         ...meetWithoutAccessMeta,

@@ -17,10 +17,11 @@ const boolFromQuery = z.preprocess((value) => {
 
 const QuerySchema = z.object({
   wrestlerId: z.string().min(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
 
   enforceAgeGap: boolFromQuery.default(true),
   enforceWeightCheck: boolFromQuery.default(true),
+  enforceSkillGap: boolFromQuery.default(true),
+  enforceExperienceGap: boolFromQuery.default(true),
   firstYearOnlyWithFirstYear: boolFromQuery.default(true),
   allowSameTeamMatches: boolFromQuery.default(false),
   girlsWrestleGirls: boolFromQuery.default(true),
@@ -51,11 +52,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ meetId: 
   const q = QuerySchema.parse(Object.fromEntries(url.searchParams.entries()));
   const leagueSettings = await db.league.findFirst({
     select: {
-      ageAllowancePctPerYear: true,
-      experienceAllowancePctPerYear: true,
-      skillAllowancePctPerPoint: true,
+      pairingWeightFactor: true,
+      pairingAgeFactor: true,
+      pairingExperienceFactor: true,
+      pairingSkillFactor: true,
       maxAgeGapYears: true,
       maxWeightDiffPct: true,
+      maxSkillGap: true,
+      maxExperienceGapYears: true,
     },
   });
   const scoreOptions = leagueSettings ?? undefined;
@@ -135,7 +139,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ meetId: 
     }
   }
 
-  const rows: any[] = [];
+  const limits = {
+    age: leagueSettings?.maxAgeGapYears ?? DEFAULT_MAX_AGE_GAP_DAYS / DAYS_PER_YEAR,
+    weight: leagueSettings?.maxWeightDiffPct ?? 10,
+    skill: leagueSettings?.maxSkillGap ?? null,
+    experience: leagueSettings?.maxExperienceGapYears ?? null,
+  };
+  const maxAgeGapDays = Math.round(limits.age * DAYS_PER_YEAR);
+  const rows = [];
   for (const opp of wrestlers) {
     if (opp.id === target.id) continue;
     const oppMatchCount = matchCounts.get(opp.id) ?? 0;
@@ -143,33 +154,35 @@ export async function GET(req: Request, { params }: { params: Promise<{ meetId: 
     if (currentOpponentIds.has(opp.id)) continue;
 
     if (!q.allowSameTeamMatches && opp.teamId === target.teamId) continue;
-    if (q.girlsWrestleGirls && opp.isGirl !== target.isGirl) continue;
     const ageGapDays = daysBetween(target.birthdate, opp.birthdate);
-    const maxAgeGapDays = Math.round((leagueSettings?.maxAgeGapYears ?? DEFAULT_MAX_AGE_GAP_DAYS / DAYS_PER_YEAR) * DAYS_PER_YEAR);
-    if (q.enforceAgeGap && ageGapDays > maxAgeGapDays) continue;
     const wPct = weightPctDiff(target.weight, opp.weight);
-    const maxWeightDiffPct = leagueSettings?.maxWeightDiffPct ?? 10;
-    if (q.enforceWeightCheck && wPct > maxWeightDiffPct) continue;
-
-    if (q.firstYearOnlyWithFirstYear) {
-      const tFirst = target.experienceYears <= 0;
-      const oFirst = opp.experienceYears <= 0;
-      if (tFirst !== oFirst) continue;
-    }
+    const skillGap = Math.abs(target.skill - opp.skill);
+    const experienceGap = Math.abs(target.experienceYears - opp.experienceYears);
+    const checks = [
+      { enabled: q.enforceAgeGap, exceeded: ageGapDays > maxAgeGapDays },
+      { enabled: q.enforceWeightCheck, exceeded: wPct > limits.weight },
+      { enabled: q.enforceSkillGap, exceeded: limits.skill !== null && skillGap > limits.skill },
+      { enabled: q.enforceExperienceGap, exceeded: limits.experience !== null && experienceGap > limits.experience },
+      { enabled: q.firstYearOnlyWithFirstYear, exceeded: (target.experienceYears <= 0) !== (opp.experienceYears <= 0) },
+      { enabled: q.girlsWrestleGirls, exceeded: opp.isGirl !== target.isGirl },
+    ];
+    if (checks.some(check => check.enabled && check.exceeded)) continue;
 
     const scored = pairingScore(target, opp, scoreOptions ?? undefined);
 
     rows.push({
       opponent: opp,
       score: scored.score,
+      rankingScore: scored.rankingScore,
       details: scored.details,
     });
   }
 
-  rows.sort((a, b) => Math.abs(a.score) - Math.abs(b.score));
+  rows.sort((a, b) => a.rankingScore - b.rankingScore);
 
   return NextResponse.json({
     target,
-    candidates: rows.slice(0, q.limit),
+    limits,
+    candidates: rows,
   });
 }

@@ -63,9 +63,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ meetId:
 
   const league = await db.league.findFirst({
     select: {
-      ageAllowancePctPerYear: true,
-      experienceAllowancePctPerYear: true,
-      skillAllowancePctPerPoint: true,
+      pairingWeightFactor: true,
+      pairingAgeFactor: true,
+      pairingExperienceFactor: true,
+      pairingSkillFactor: true,
     },
   });
   const scoreOptions = league ?? undefined;

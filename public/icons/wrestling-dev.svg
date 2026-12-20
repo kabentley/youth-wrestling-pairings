@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Wrestling Scheduler — Development</title>
+  <rect width="32" height="32" rx="7" fill="#f59e0b"/>
+  <circle cx="16" cy="16" r="12.5" fill="none" stroke="#713f12" stroke-width="1.5"/>
+  <path d="M11 9H16C25 9 25 23 16 23H11Z" fill="none" stroke="#172a42" stroke-width="3" stroke-linejoin="round"/>
+</svg>

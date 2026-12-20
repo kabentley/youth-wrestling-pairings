@@ -33,6 +33,7 @@ export default withAuth(function middleware(req) {
       if (pathname.startsWith("/api/auth")) return true;
       if (pathname.startsWith("/api/public")) return true;
       if (pathname.startsWith("/api/league")) return true;
+      if (pathname.startsWith("/icons/")) return true;
 
       // Everything else requires login
       return !!token;
@@ -41,5 +42,5 @@ export default withAuth(function middleware(req) {
 });
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icons/).*)"],
 };

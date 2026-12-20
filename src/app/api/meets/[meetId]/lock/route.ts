@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { db } from "@/lib/db";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { MEET_LOCK_TTL_MS } from "@/lib/meetLock";
 import { normalizeMeetPhase } from "@/lib/meetPhase";
 import { requireAnyRole } from "@/lib/rbac";
@@ -86,7 +87,8 @@ export async function POST(_req: Request, { params }: { params: Promise<{ meetId
     : null;
   const coordinatorUsername = meetForAccess.homeTeam?.headCoach?.username ?? null;
   const meetTeamIds = new Set(meetForAccess.meetTeams.map((entry) => entry.teamId));
-  const isCoordinator = Boolean(coordinatorId) && user.id === coordinatorId;
+  const coordinatorAccess = await getMeetCoordinatorAccess(meetId, user.id);
+  const isCoordinator = coordinatorAccess.isCoordinator;
   const isCoachOnMeetTeam = user.role === "COACH" && Boolean(user.teamId) && meetTeamIds.has(user.teamId ?? "");
   const hasCoordinatorGrant = meetForAccess.lockAccesses.length > 0;
   const isDraft = normalizeMeetPhase(meetForAccess.status) === "DRAFT";

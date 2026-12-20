@@ -1,5 +1,6 @@
 "use client";
 
+import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -26,6 +27,8 @@ const MIN_USERNAME_LEN = 6;
 const MAX_USERNAME_LEN = 32;
 
 export default function UsersSection() {
+  const { update: updateSession } = useSession();
+  const [actingAsUserId, setActingAsUserId] = useState<string | null>(null);
   const [users, setUsers] = useState<UserRow[]>([]);
   const [teams, setTeams] = useState<TeamRow[]>([]);
   const [query, setQuery] = useState("");
@@ -52,6 +55,22 @@ export default function UsersSection() {
   const [savingEditUser, setSavingEditUser] = useState(false);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<UserRow | null>(null);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
+
+  async function useAppAs(user: UserRow) {
+    setActingAsUserId(user.id);
+    setMsg("");
+    try {
+      const session = await updateSession({ action: "start-acting-as", userId: user.id });
+      if (session?.actingAs && session.user?.id === user.id) {
+        window.location.replace("/");
+        return;
+      }
+      setMsg("Unable to use the app as this user. Check that their account is ready for sign-in.");
+    } catch {
+      setMsg("Unable to switch users. Please try again.");
+    }
+    setActingAsUserId(null);
+  }
 
   async function load(overrides?: {
     page?: number;
@@ -585,6 +604,12 @@ export default function UsersSection() {
                     <td data-label="Team">{getTeamLabel(u.teamId)}</td>
                     <td data-label="Last Login">{formatLastLogin(u.lastLoginAt)}</td>
                     <td data-label="Actions" className="admin-actions">
+                      {u.role !== "ADMIN" && (
+                        <button className="admin-btn admin-btn-ghost admin-btn-compact" type="button"
+                          aria-label={`Use app as ${u.username}`} disabled={actingAsUserId !== null} onClick={() => void useAppAs(u)}>
+                          {actingAsUserId === u.id ? "Switching…" : "Use app as"}
+                        </button>
+                      )}
                       <button className="admin-btn admin-btn-ghost admin-btn-compact" type="button" onClick={() => openEditUserModal(u)}>Edit</button>
                       <button className="admin-btn admin-btn-ghost admin-btn-compact" type="button" onClick={() => resetPassword(u.id)}>Reset Password</button>
                       <button

@@ -447,3 +447,17 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+.acting-as-banner {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 8px 14px;
+  background: #fff1c8;
+  color: #442d0d;
+  font-weight: 600;
+}

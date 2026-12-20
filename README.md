@@ -12,7 +12,7 @@ A web application for managing youth wrestling rosters, meets, attendance, pairi
 
 ## Local setup
 
-Use Node.js 22 LTS and npm for local development and tests. Run these commands from the repository root in PowerShell:
+Use Node.js 26 LTS and npm for local development and tests. Run these commands from the repository root in PowerShell:
 
 ```powershell
 npm install

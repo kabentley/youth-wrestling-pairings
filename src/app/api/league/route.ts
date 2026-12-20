@@ -5,6 +5,10 @@ import { db } from "@/lib/db";
 import { requireAdmin } from "@/lib/rbac";
 
 const BodySchema = z.object({
+  pairingWeightFactor: z.number().finite().min(0).max(1000).optional(),
+  pairingAgeFactor: z.number().finite().min(0).max(1000).optional(),
+  pairingExperienceFactor: z.number().finite().min(0).max(1000).optional(),
+  pairingSkillFactor: z.number().finite().min(0).max(1000).optional(),
   name: z.string().trim().max(100).optional(),
   website: z.string().trim().url().optional().or(z.literal("")),
   allowParentSelfSignup: z.boolean().optional(),
@@ -12,6 +16,8 @@ const BodySchema = z.object({
   experienceAllowancePctPerYear: z.number().min(0).max(2).optional(),
   skillAllowancePctPerPoint: z.number().min(0).max(2).optional(),
   maxAgeGapYears: z.number().min(0.5).max(2.5).optional(),
+  maxSkillGap: z.number().finite().nonnegative().nullable().optional(),
+  maxExperienceGapYears: z.number().finite().nonnegative().nullable().optional(),
   maxWeightDiffPct: z.number().min(7.5).max(15).optional(),
 });
 
@@ -26,8 +32,14 @@ export async function GET() {
       ageAllowancePctPerYear: true,
       experienceAllowancePctPerYear: true,
       skillAllowancePctPerPoint: true,
+      pairingWeightFactor: true,
+      pairingAgeFactor: true,
+      pairingExperienceFactor: true,
+      pairingSkillFactor: true,
       maxAgeGapYears: true,
       maxWeightDiffPct: true,
+      maxSkillGap: true,
+      maxExperienceGapYears: true,
     },
   });
   const defaults = {
@@ -38,6 +50,12 @@ export async function GET() {
     maxWeightDiffPct: 10,
   };
   return NextResponse.json({
+    pairingWeightFactor: league?.pairingWeightFactor ?? 1,
+    pairingAgeFactor: league?.pairingAgeFactor ?? 1,
+    pairingExperienceFactor: league?.pairingExperienceFactor ?? 4,
+    pairingSkillFactor: league?.pairingSkillFactor ?? 15,
+    maxSkillGap: league?.maxSkillGap ?? null,
+    maxExperienceGapYears: league?.maxExperienceGapYears ?? null,
     name: league?.name ?? null,
     hasLogo: Boolean(league?.logoData),
     website: league?.website ?? null,
@@ -59,7 +77,9 @@ function normalizeWebsite(value?: string | null) {
 export async function PUT(req: Request) {
   await requireAdmin();
   const rawBody = await req.json();
-  const body = BodySchema.parse(rawBody);
+  const parsed = BodySchema.safeParse(rawBody);
+  if (!parsed.success) return NextResponse.json({ error: "Invalid league settings" }, { status: 400 });
+  const body = parsed.data;
   const existing = await db.league.findFirst({ select: { id: true } });
   const hasField = (key: keyof typeof body) =>
     typeof rawBody === "object" &&
@@ -67,6 +87,12 @@ export async function PUT(req: Request) {
     Object.prototype.hasOwnProperty.call(rawBody, key);
 
   const data = {
+    ...(hasField("pairingWeightFactor") ? { pairingWeightFactor: body.pairingWeightFactor } : {}),
+    ...(hasField("pairingAgeFactor") ? { pairingAgeFactor: body.pairingAgeFactor } : {}),
+    ...(hasField("pairingExperienceFactor") ? { pairingExperienceFactor: body.pairingExperienceFactor } : {}),
+    ...(hasField("pairingSkillFactor") ? { pairingSkillFactor: body.pairingSkillFactor } : {}),
+    ...(hasField("maxSkillGap") ? { maxSkillGap: body.maxSkillGap } : {}),
+    ...(hasField("maxExperienceGapYears") ? { maxExperienceGapYears: body.maxExperienceGapYears } : {}),
     ...(hasField("name") ? { name: body.name ?? null } : {}),
     ...(hasField("website") ? { website: normalizeWebsite(body.website) } : {}),
     ...(hasField("allowParentSelfSignup") ? { allowParentSelfSignup: body.allowParentSelfSignup } : {}),

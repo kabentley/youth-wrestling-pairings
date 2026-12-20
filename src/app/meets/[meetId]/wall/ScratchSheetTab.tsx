@@ -321,6 +321,9 @@ export default function ScratchSheetTab({
       text-overflow: ellipsis;
     }
     .scratch-sheet-root .name-check {
+      display: inline-block;
+      border: 1px solid #333;
+      box-sizing: border-box;
       flex: 0 0 auto;
       width: 16px;
       height: 16px;
@@ -538,7 +541,7 @@ export default function ScratchSheetTab({
                   <ul className="name-list">
                     {leftRows.map((name, idx) => (
                       <li className="name-row" key={`${page.key}-left-${idx}`}>
-                        {name ? <input className="name-check" type="checkbox" aria-label={`Mark ${name}`} /> : null}
+                        {name ? <span className="name-check" aria-hidden="true" /> : null}
                         <span className="name-value">
                           {name.endsWith(" (LATE)")
                             ? <><strong>{name.slice(0, -7)}</strong><strong> (LATE)</strong></>
@@ -550,7 +553,7 @@ export default function ScratchSheetTab({
                   <ul className="name-list">
                     {rightRows.map((name, idx) => (
                       <li className="name-row" key={`${page.key}-right-${idx}`}>
-                        {name ? <input className="name-check" type="checkbox" aria-label={`Mark ${name}`} /> : null}
+                        {name ? <span className="name-check" aria-hidden="true" /> : null}
                         <span className="name-value">
                           {name.endsWith(" (LATE)")
                             ? <><strong>{name.slice(0, -7)}</strong><strong> (LATE)</strong></>

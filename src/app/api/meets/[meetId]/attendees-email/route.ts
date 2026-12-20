@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { countMeetAttendeeMessageRecipients, notifyMeetAttendeesMessage } from "@/lib/notifications";
 import { requireRole } from "@/lib/rbac";
 
@@ -35,7 +36,7 @@ async function requireMeetCoordinatorOrAdmin(meetId: string) {
     return { error: NextResponse.json({ error: "Meet not found" }, { status: 404 }) };
   }
 
-  const isCoordinator = Boolean(meet.homeTeam?.headCoachId) && meet.homeTeam?.headCoachId === user.id;
+  const isCoordinator = (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator;
   if (user.role !== "ADMIN" && !isCoordinator) {
     return {
       error: NextResponse.json(

@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import PairingDifferenceSettings from "./PairingDifferenceSettings";
+import PairingWeightSettings from "./PairingWeightSettings";
+
 import ColorPicker from "@/components/ColorPicker";
 import { adjustTeamTextColor } from "@/lib/contrastText";
 
@@ -50,12 +53,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
   const [leagueHasLogo, setLeagueHasLogo] = useState(false);
   const [leagueWebsite, setLeagueWebsite] = useState("");
   const [savedLeagueWebsite, setSavedLeagueWebsite] = useState("");
-  const [ageAllowancePctPerYear, setAgeAllowancePctPerYear] = useState(0.5);
-  const [savedAgeAllowancePctPerYear, setSavedAgeAllowancePctPerYear] = useState(0.5);
-  const [experienceAllowancePctPerYear, setExperienceAllowancePctPerYear] = useState(0.25);
-  const [savedExperienceAllowancePctPerYear, setSavedExperienceAllowancePctPerYear] = useState(0.25);
-  const [skillAllowancePctPerPoint, setSkillAllowancePctPerPoint] = useState(0.4);
-  const [savedSkillAllowancePctPerPoint, setSavedSkillAllowancePctPerPoint] = useState(0.4);
   const [maxAgeGapYears, setMaxAgeGapYears] = useState(1);
   const [savedMaxAgeGapYears, setSavedMaxAgeGapYears] = useState(1);
   const [maxWeightDiffPct, setMaxWeightDiffPct] = useState(10);
@@ -98,9 +95,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
   });
   const latestPairingsRef = useRef({
     dirty: false,
-    ageAllowancePctPerYear: 0.5,
-    experienceAllowancePctPerYear: 0.25,
-    skillAllowancePctPerPoint: 0.4,
     maxAgeGapYears: 1,
     maxWeightDiffPct: 10,
   });
@@ -126,18 +120,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
         setLeagueHasLogo(Boolean(league.hasLogo));
         setLeagueWebsite(nextLeagueWebsite);
         setSavedLeagueWebsite(nextLeagueWebsite);
-        if (typeof league.ageAllowancePctPerYear === "number") {
-          setAgeAllowancePctPerYear(league.ageAllowancePctPerYear);
-          setSavedAgeAllowancePctPerYear(league.ageAllowancePctPerYear);
-        }
-        if (typeof league.experienceAllowancePctPerYear === "number") {
-          setExperienceAllowancePctPerYear(league.experienceAllowancePctPerYear);
-          setSavedExperienceAllowancePctPerYear(league.experienceAllowancePctPerYear);
-        }
-        if (typeof league.skillAllowancePctPerPoint === "number") {
-          setSkillAllowancePctPerPoint(league.skillAllowancePctPerPoint);
-          setSavedSkillAllowancePctPerPoint(league.skillAllowancePctPerPoint);
-        }
         if (typeof league.maxAgeGapYears === "number") {
           setMaxAgeGapYears(league.maxAgeGapYears);
           setSavedMaxAgeGapYears(league.maxAgeGapYears);
@@ -337,12 +319,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
     });
   }
 
-  function parseAllowance(value: string, fallback: number) {
-    const parsed = Number(value);
-    if (!Number.isFinite(parsed)) return fallback;
-    return Math.min(2, Math.max(0, parsed));
-  }
-
   function parseGap(value: string, fallback: number, min: number, max: number) {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return fallback;
@@ -370,9 +346,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
   }
 
   async function savePairingsSettings(
-    nextAgeAllowance = ageAllowancePctPerYear,
-    nextExperienceAllowance = experienceAllowancePctPerYear,
-    nextSkillAllowance = skillAllowancePctPerPoint,
     nextMaxAgeGapYears = maxAgeGapYears,
     nextMaxWeightDiffPct = maxWeightDiffPct,
   ) {
@@ -380,9 +353,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        ageAllowancePctPerYear: nextAgeAllowance,
-        experienceAllowancePctPerYear: nextExperienceAllowance,
-        skillAllowancePctPerPoint: nextSkillAllowance,
         maxAgeGapYears: nextMaxAgeGapYears,
         maxWeightDiffPct: nextMaxWeightDiffPct,
       }),
@@ -391,9 +361,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
       setMsg("Unable to save league.");
       return;
     }
-    setSavedAgeAllowancePctPerYear(nextAgeAllowance);
-    setSavedExperienceAllowancePctPerYear(nextExperienceAllowance);
-    setSavedSkillAllowancePctPerPoint(nextSkillAllowance);
     setSavedMaxAgeGapYears(nextMaxAgeGapYears);
     setSavedMaxWeightDiffPct(nextMaxWeightDiffPct);
   }
@@ -550,9 +517,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
     leagueName !== savedLeagueName ||
     leagueWebsite !== savedLeagueWebsite;
   const pairingsSettingsDirty =
-    ageAllowancePctPerYear !== savedAgeAllowancePctPerYear ||
-    experienceAllowancePctPerYear !== savedExperienceAllowancePctPerYear ||
-    skillAllowancePctPerPoint !== savedSkillAllowancePctPerPoint ||
     maxAgeGapYears !== savedMaxAgeGapYears ||
     maxWeightDiffPct !== savedMaxWeightDiffPct;
   const normalizedNewTeamSymbol = symbol.trim().toUpperCase();
@@ -584,17 +548,11 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
   useEffect(() => {
     latestPairingsRef.current = {
       dirty: pairingsSettingsDirty,
-      ageAllowancePctPerYear,
-      experienceAllowancePctPerYear,
-      skillAllowancePctPerPoint,
       maxAgeGapYears,
       maxWeightDiffPct,
     };
   }, [
     pairingsSettingsDirty,
-    ageAllowancePctPerYear,
-    experienceAllowancePctPerYear,
-    skillAllowancePctPerPoint,
     maxAgeGapYears,
     maxWeightDiffPct,
   ]);
@@ -643,9 +601,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
       }
       pairingsSaveInFlight.current = true;
       void savePairingsSettings(
-        ageAllowancePctPerYear,
-        experienceAllowancePctPerYear,
-        skillAllowancePctPerPoint,
         maxAgeGapYears,
         maxWeightDiffPct,
       ).finally(() => {
@@ -668,9 +623,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
   }, [
     view,
     pairingsSettingsDirty,
-    ageAllowancePctPerYear,
-    experienceAllowancePctPerYear,
-    skillAllowancePctPerPoint,
     maxAgeGapYears,
     maxWeightDiffPct,
   ]);
@@ -695,9 +647,6 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
         if (latestPairings.dirty && !pairingsSaveInFlight.current) {
           pairingsSaveInFlight.current = true;
           void savePairingsSettings(
-            latestPairings.ageAllowancePctPerYear,
-            latestPairings.experienceAllowancePctPerYear,
-            latestPairings.skillAllowancePctPerPoint,
             latestPairings.maxAgeGapYears,
             latestPairings.maxWeightDiffPct,
           ).finally(() => {
@@ -780,10 +729,12 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
       {view === "pairings" && (
       <div className="admin-card">
         <h3>Automatic pairings</h3>
+        <p className="admin-muted" style={{ fontSize: 15 }}>These limits set the maximum differences between the two wrestlers in an automatic pairing.</p>
+        <PairingDifferenceSettings />
         <div className="admin-form-grid">
           <div className="admin-field">
             <label className="admin-label" htmlFor="league-max-age-gap-years">
-              Maximum difference between wrestler ages (years)
+              Maximum age difference (years)
             </label>
             <input
               id="league-max-age-gap-years"
@@ -801,7 +752,7 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
           </div>
           <div className="admin-field">
             <label className="admin-label" htmlFor="league-max-weight-diff-pct">
-              Maximum difference between wrestler weights (%)
+              Maximum weight difference (%)
             </label>
             <input
               id="league-max-weight-diff-pct"
@@ -824,71 +775,7 @@ export default function LeagueSection({ view = "league" }: { view?: "league" | "
       {view === "pairings" && (
       <div className="admin-card">
         <h3>Pairings fairness</h3>
-        <div className="admin-muted" style={{ marginTop: 4, fontSize: 15 }}>
-          For potential pairings, fairness is measured by computing the weight difference % between the two wrestlers, and then biasing that value by:
-        </div>
-        <div className="admin-muted" style={{ fontSize: 16, marginLeft: 12, marginTop: 4, marginBottom: 8 }}>
-          Δ = Weight difference % + (age difference × <strong>Age Bias</strong>) + (skill difference × <strong>Skill Bias</strong>) + (experience difference × <strong>Experience Bias</strong>)
-        </div>
-        <div className="admin-muted" style={{ fontSize: 15, marginBottom: 14 }}>
-          If Δ is positive the first wrestler has the advantage; negative means the second wrestler has the advantage.
-        </div>
-        <div className="admin-form-grid">
-          <div className="admin-field">
-            <label className="admin-label" htmlFor="league-age-allowance">
-              Age Bias (% per year)
-            </label>
-            <input
-              id="league-age-allowance"
-              type="number"
-              min={0}
-              max={2}
-              step={0.05}
-              value={ageAllowancePctPerYear}
-              style={{ width: 120 }}
-              onChange={(e) => {
-                const next = parseAllowance(e.target.value, ageAllowancePctPerYear);
-                setAgeAllowancePctPerYear(next);
-              }}
-            />
-          </div>
-          <div className="admin-field">
-            <label className="admin-label" htmlFor="league-skill-allowance">
-              Skill Bias (% per point)
-            </label>
-            <input
-              id="league-skill-allowance"
-              type="number"
-              min={0}
-              max={2}
-              step={0.05}
-              value={skillAllowancePctPerPoint}
-              style={{ width: 120 }}
-              onChange={(e) => {
-                const next = parseAllowance(e.target.value, skillAllowancePctPerPoint);
-                setSkillAllowancePctPerPoint(next);
-              }}
-            />
-          </div>
-          <div className="admin-field">
-            <label className="admin-label" htmlFor="league-exp-allowance">
-              Experience Bias (% per year)
-            </label>
-            <input
-              id="league-exp-allowance"
-              type="number"
-              min={0}
-              max={2}
-              step={0.05}
-              value={experienceAllowancePctPerYear}
-              style={{ width: 120 }}
-              onChange={(e) => {
-                const next = parseAllowance(e.target.value, experienceAllowancePctPerYear);
-                setExperienceAllowancePctPerYear(next);
-              }}
-            />
-          </div>
-        </div>
+        <PairingWeightSettings />
       </div>
       )}
       {view === "teams" && (

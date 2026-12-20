@@ -61,7 +61,10 @@ export async function GET() {
 }
 
 export async function PATCH(req: Request) {
-  const { user } = await requireSession();
+  const { user, session } = await requireSession();
+  if (session?.actingAs) {
+    return NextResponse.json({ error: "Account details cannot be changed while using the app as another user." }, { status: 403 });
+  }
   const parsed = BodySchema.safeParse(await req.json());
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid input." }, { status: 400 });

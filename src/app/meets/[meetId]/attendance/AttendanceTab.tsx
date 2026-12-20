@@ -173,7 +173,10 @@ export default function AttendanceTab({
   const orderedTeams = homeTeamId
     ? [teams.find(t => t.id === homeTeamId), ...teams.filter(t => t.id !== homeTeamId)].filter((team): team is Team => Boolean(team))
     : teams;
-  const [activeTeamId, setActiveTeamId] = useState<string | null>(orderedTeams[0]?.id || null);
+  const [selectedTeamId, setActiveTeamId] = useState<string | null>(null);
+  const activeTeamId = orderedTeams.some(team => team.id === selectedTeamId)
+    ? selectedTeamId
+    : orderedTeams[0]?.id ?? null;
   const [draggedWrestler, setDraggedWrestler] = useState<Wrestler | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -713,6 +716,7 @@ export default function AttendanceTab({
                       {column.label} ({column.wrestlers.length})
                     </h3>
                     {!showStatusAttribution && column.key === "no-reply" && (
+                      <div style={{ display: "flex", gap: 4 }}>
                       <button
                         type="button"
                         className="nav-btn secondary"
@@ -736,6 +740,20 @@ export default function AttendanceTab({
                       >
                         {bulkUpdatingColumn === column.key ? "Saving..." : "All Coming"}
                       </button>
+                      <button
+                        type="button"
+                        className="nav-btn secondary"
+                        onClick={() => {
+                          if (!canEditActiveTeam || disableAllComing) return;
+                          void bulkUpdateStatus(filteredWrestlers.map((wrestler) => wrestler.id), "NOT_COMING", column.key);
+                        }}
+                        disabled={disableAllComing || !canEditActiveTeam || filteredWrestlers.length === 0 || bulkUpdatingColumn === column.key}
+                        style={{ padding: "3px 8px", fontSize: 11, minHeight: "auto" }}
+                        title={disableAllComing ? "All Not Coming is only available during Draft." : canEditActiveTeam ? "Mark all visible no-reply wrestlers not coming" : undefined}
+                      >
+                        All Not Coming
+                      </button>
+                      </div>
                     )}
                   </div>
                   <input

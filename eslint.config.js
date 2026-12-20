@@ -15,6 +15,7 @@ export default [
       "**/coverage/**",
       "**/playwright-report/**",
       "**/test-results/**",
+      "testdata/**",
       "**/prisma/migrations/**",
       "**/prisma/*.db",
       "**/scripts/**",

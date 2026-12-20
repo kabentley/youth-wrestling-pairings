@@ -4,6 +4,7 @@ import { z } from "zod";
 import { assignMatsForMeet } from "@/lib/assignMats";
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { getMeetLockError, requireMeetLock } from "@/lib/meetLock";
 import { normalizeMeetPhase } from "@/lib/meetPhase";
 import { requireRole } from "@/lib/rbac";
@@ -37,8 +38,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ meetId:
   if (normalizeMeetPhase(meet.status) !== "DRAFT") {
     return NextResponse.json({ error: "Mat count can only be changed during Draft." }, { status: 400 });
   }
-  const coordinatorId = meet.homeTeam?.headCoachId ?? null;
-  if (!coordinatorId || user.id !== coordinatorId) {
+  if (!(await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator) {
     return NextResponse.json({ error: "Only the Meet Coordinator can change the mat count." }, { status: 403 });
   }
   await db.meet.update({

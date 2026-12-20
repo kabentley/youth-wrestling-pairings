@@ -43,6 +43,7 @@
   ],
   "exclude": [
     "node_modules",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "testdata"
   ]
 }

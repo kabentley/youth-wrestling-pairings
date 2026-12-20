@@ -1,6 +1,7 @@
 import { MAX_MATCHES_PER_WRESTLER } from "./constants";
 import { db } from "./db";
 import type { PairingSettings } from "./generatePairings";
+import { withinPairingDifferenceLimits } from "./pairingDifferenceLimits";
 import { pairingScore, weightPctDiff } from "./pairingScore";
 import { pairKey } from "./pairKey";
 
@@ -21,9 +22,12 @@ function daysBetween(a: Date, b: Date) {
 export async function generateScratchPairingsForMeet(meetId: string, settings: ScratchPairingSettings) {
   const league = await db.league.findFirst({
     select: {
-      ageAllowancePctPerYear: true,
-      experienceAllowancePctPerYear: true,
-      skillAllowancePctPerPoint: true,
+      pairingWeightFactor: true,
+      pairingAgeFactor: true,
+      pairingExperienceFactor: true,
+      pairingSkillFactor: true,
+      maxSkillGap: true,
+      maxExperienceGapYears: true,
     },
   });
   const scoreOptions = league ?? undefined;
@@ -114,6 +118,7 @@ export async function generateScratchPairingsForMeet(meetId: string, settings: S
   );
 
   function eligible(a: (typeof pool)[number], b: (typeof pool)[number]) {
+    if (!withinPairingDifferenceLimits(a, b, league)) return false;
     if (!settings.allowSameTeamMatches && a.teamId === b.teamId) return false;
     if (settings.girlsWrestleGirls && a.isGirl !== b.isGirl) return false;
     if (daysBetween(a.birthdate, b.birthdate) > settings.maxAgeGapDays) return false;
@@ -145,8 +150,8 @@ export async function generateScratchPairingsForMeet(meetId: string, settings: S
   }
 
   function compareCandidates(
-    best: { wrestler: (typeof pool)[number]; score: number } | null,
-    next: { wrestler: (typeof pool)[number]; score: number },
+    best: { wrestler: (typeof pool)[number]; score: number; rankingScore: number } | null,
+    next: { wrestler: (typeof pool)[number]; score: number; rankingScore: number },
   ) {
     if (!best) return -1;
     const bestDeficit = targetDeficits.get(best.wrestler.id) ?? 0;
@@ -154,8 +159,8 @@ export async function generateScratchPairingsForMeet(meetId: string, settings: S
     if ((nextDeficit > 0) !== (bestDeficit > 0)) {
       return nextDeficit > 0 ? -1 : 1;
     }
-    const bestScore = Math.abs(best.score);
-    const nextScore = Math.abs(next.score);
+    const bestScore = best.rankingScore;
+    const nextScore = next.rankingScore;
     if (nextScore !== bestScore) return nextScore - bestScore;
     const bestCount = matchCounts.get(best.wrestler.id) ?? 0;
     const nextCount = matchCounts.get(next.wrestler.id) ?? 0;
@@ -180,14 +185,14 @@ export async function generateScratchPairingsForMeet(meetId: string, settings: S
       const currentMatches = matchCounts.get(wrestler.id) ?? 0;
       if (deficit <= 0 || currentMatches >= maxMatches) continue;
 
-      let best: { wrestler: (typeof pool)[number]; score: number } | null = null;
+      let best: { wrestler: (typeof pool)[number]; score: number; rankingScore: number } | null = null;
       for (const candidate of pool) {
         if (candidate.id === wrestler.id) continue;
         if ((matchCounts.get(candidate.id) ?? 0) >= maxMatches) continue;
         if (paired.has(pairKey(wrestler.id, candidate.id))) continue;
         if (!eligible(wrestler, candidate)) continue;
-        const score = pairingScore(wrestler, candidate, scoreOptions).score;
-        const next = { wrestler: candidate, score };
+        const { score, rankingScore } = pairingScore(wrestler, candidate, scoreOptions);
+        const next = { wrestler: candidate, score, rankingScore };
         // Favor candidates who also have an outstanding deficit before falling
         // back to closeness of matchup and then deterministic roster ordering.
         if (compareCandidates(best, next) > 0) continue;

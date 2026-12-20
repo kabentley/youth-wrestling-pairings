@@ -1,7 +1,9 @@
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import type { NextAuthOptions } from "next-auth";
+import type { JWT } from "next-auth/jwt";
 import CredentialsProvider from "next-auth/providers/credentials";
+import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { getUserFullName } from "@/lib/userName";
@@ -15,6 +17,25 @@ type SignInCallback = NonNullable<CallbacksType["signIn"]>;
 type JwtCallback = NonNullable<CallbacksType["jwt"]>;
 type SignInCallbackArgs = Parameters<SignInCallback>[0];
 type JwtCallbackArgs = Parameters<JwtCallback>[0];
+
+const ActingAsUpdate = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start-acting-as"), userId: z.string().min(1).max(100) }),
+  z.object({ action: z.literal("stop-acting-as") }),
+]);
+const actingAsRoles = ["COACH", "PARENT", "TABLE_WORKER"] as const;
+
+const actingAsSelect = {
+  id: true, username: true, firstName: true, lastName: true, role: true,
+  teamId: true, sessionVersion: true, mustResetPassword: true,
+} as const;
+
+function getActingAsAdmin(token: JWT) {
+  if (typeof token.id !== "string" || typeof token.sessionVersion !== "number") return null;
+  return db.user.findFirst({
+    where: { id: token.id, role: "ADMIN", sessionVersion: token.sessionVersion, mustResetPassword: false },
+    select: { id: true },
+  });
+}
 
 /**
  * NextAuth configuration for the app.
@@ -93,7 +114,7 @@ export const authOptions: NextAuthOptions = {
       });
       return true;
     },
-    async jwt({ token, user }: JwtCallbackArgs) {
+    async jwt({ token, user, trigger, session }: JwtCallbackArgs) {
       const hasUser = Boolean(user);
       if (hasUser) {
         const tokenUser = user as {
@@ -126,9 +147,45 @@ export const authOptions: NextAuthOptions = {
         token.sessionVersion = dbUser?.sessionVersion ?? 1;
         token.mustResetPassword = dbUser?.mustResetPassword ?? false;
       }
+      if (trigger === "update") {
+        const requested = ActingAsUpdate.safeParse(session);
+        if (!requested.success) return token;
+        if (requested.data.action === "stop-acting-as" && !token.actingAs) return token;
+        if (requested.data.action === "start-acting-as" && token.actingAs) return token;
+
+        const admin = await getActingAsAdmin(token);
+        if (!admin) return token;
+        token.role = "ADMIN";
+        if (requested.data.action === "stop-acting-as") {
+          console.info("Admin stopped acting as user", { adminId: admin.id, userId: token.actingAs?.userId });
+          delete token.actingAs;
+        } else {
+          const target = await db.user.findFirst({
+            where: { id: requested.data.userId, role: { in: [...actingAsRoles] }, mustResetPassword: false },
+            select: { id: true, sessionVersion: true },
+          });
+          if (target) {
+            token.actingAs = { userId: target.id, version: target.sessionVersion, expiresAt: Date.now() + 30 * 60 * 1000 };
+            console.info("Admin started acting as user", { adminId: admin.id, userId: target.id });
+          }
+        }
+      }
       return token;
     },
     async session({ session, token }) {
+      if (token.actingAs) {
+        const admin = await getActingAsAdmin(token);
+        const target = admin && token.actingAs.expiresAt > Date.now()
+          ? await db.user.findFirst({
+              where: { id: token.actingAs.userId, role: { in: [...actingAsRoles] }, sessionVersion: token.actingAs.version, mustResetPassword: false },
+              select: actingAsSelect,
+            })
+          : null;
+        const role = actingAsRoles.find(allowed => allowed === target?.role);
+        session.user = target && role ? { ...target, role, name: getUserFullName(target) } : undefined;
+        session.actingAs = { expired: !session.user, canReturn: Boolean(admin) };
+        return session;
+      }
       if (session.user) {
         (session.user).id = token.id as string | undefined;
         (session.user).username = token.username as string | undefined;

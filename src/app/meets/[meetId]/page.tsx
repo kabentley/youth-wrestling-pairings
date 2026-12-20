@@ -5,6 +5,8 @@ import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState
 import { createPortal } from "react-dom";
 
 import AttendanceTab from "./attendance/AttendanceTab";
+import CandidateFilters, { useCandidateFilters, type CandidateLimits } from "./CandidateFilters";
+import CoordinatorAccess, { type CoordinatorGrant } from "./CoordinatorAccess";
 import MatBoardTab from "./matboard/MatBoardTab";
 import ScratchesTab from "./scratches/ScratchesTab";
 import VolunteersTab from "./volunteers/VolunteersTab";
@@ -178,6 +180,7 @@ type Bout = {
 type Candidate = {
   opponent: Wrestler;
   score: number;
+  rankingScore: number;
   details?: {
     wDiff: number;
     wPct: number;
@@ -239,6 +242,13 @@ type MeetCheckpoint = {
   createdAt: string;
   createdBy?: { username?: string | null } | null;
 };
+type LockAccessTeamGroup = {
+  key: string;
+  title: string;
+  color: string | null;
+  coaches: LockAccessCoach[];
+};
+
 type LockAccessCoach = {
   id: string;
   username: string;
@@ -249,12 +259,6 @@ type LockAccessCoach = {
   teamColor?: string | null;
   isHeadCoach?: boolean;
   canAcquireLock: boolean;
-};
-type LockAccessTeamGroup = {
-  key: string;
-  title: string;
-  color: string | null;
-  coaches: LockAccessCoach[];
 };
 type CheckpointPayload = {
   version: 1;
@@ -550,6 +554,10 @@ export default function MeetDetail({ params }: { params: Promise<{ meetId: strin
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
   const [currentUserTeamId, setCurrentUserTeamId] = useState<string | null>(null);
   const [lockAccessLoaded, setLockAccessLoaded] = useState(false);
+  const [canManageCoordinators, setCanManageCoordinators] = useState(false);
+  const [coordinatorGrants, setCoordinatorGrants] = useState<CoordinatorGrant[]>([]);
+  const [delegationEnded, setDelegationEnded] = useState(false);
+  const [serverIsCoordinator, setServerIsCoordinator] = useState(false);
   const [canManageLockAccess, setCanManageLockAccess] = useState(false);
   const [canAcquireMeetLock, setCanAcquireMeetLock] = useState(true);
   const [coordinatorName, setCoordinatorName] = useState<string | null>(null);
@@ -1215,7 +1223,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     ));
   }
 
-  const loadLockAccess = useCallback(async () => {
+  const loadLockAccess = useCallback(async (refreshDraft = true) => {
     const res = await fetch(`/api/meets/${meetId}/lock/access`, { cache: "no-store" });
     if (res.status === 401) {
       setLockAccessLoaded(true);
@@ -1257,13 +1265,17 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
         canAcquireLock: Boolean(row.canAcquireLock),
       }));
     const granted = new Set(mapped.filter((coach) => coach.canAcquireLock).map((coach) => coach.id));
+    setCanManageCoordinators(Boolean(payload?.canManageCoordinators));
+    setCoordinatorGrants(payload?.coordinators ?? []);
+    setDelegationEnded(Boolean(payload?.delegationEnded));
+    setServerIsCoordinator(Boolean(payload?.isCoordinator));
     setCanManageLockAccess(Boolean(payload?.canManageLockAccess));
     setCanAcquireMeetLock(Boolean(payload?.canAcquireLock));
     setCoordinatorName(payload?.coordinator?.name ?? null);
     setCoordinatorUsername(payload?.coordinator?.username ?? null);
     setCoordinatorAssigned(Boolean(payload?.coordinatorAssigned));
     setLockAccessCoaches(mapped);
-    setLockAccessDraftIds(granted);
+    if (refreshDraft) setLockAccessDraftIds(granted);
     setLockAccessError(null);
     setLockAccessLoaded(true);
   }, [meetId]);
@@ -1426,33 +1438,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     setCheckpointsLoaded(true);
   }, [meetId]);
 
-  const saveLockAccess = useCallback(async (nextIds: Set<string>) => {
-    if (!canManageLockAccess) return false;
-    setLockAccessSaving(true);
-    setLockAccessError(null);
-    try {
-      const res = await fetch(`/api/meets/${meetId}/lock/access`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allowedCoachIds: [...nextIds] }),
-      });
-      if (!res.ok) {
-        const payload = await res.json().catch(() => ({}));
-        throw new Error(payload?.error ?? `Unable to save edit access (${res.status}).`);
-      }
-      await Promise.all([
-        loadLockAccess(),
-        refreshLockStatus(),
-      ]);
-      triggerNoticeFlash();
-      return true;
-    } catch (err) {
-      setLockAccessError(err instanceof Error ? err.message : "Unable to save edit access.");
-      return false;
-    } finally {
-      setLockAccessSaving(false);
-    }
-  }, [canManageLockAccess, loadLockAccess, meetId, refreshLockStatus, triggerNoticeFlash]);
+
 
   // Save a checkpoint with a validated, trimmed name.
   const saveCheckpointByName = useCallback(async (rawName: string) => {
@@ -1483,12 +1469,40 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     }
   }, [loadActivity, loadCheckpoints, meetId]);
 
+  const saveLockAccess = useCallback(async (nextIds: Set<string>) => {
+    if (!canManageLockAccess) return false;
+    setLockAccessSaving(true);
+    setLockAccessError(null);
+    try {
+      const res = await fetch(`/api/meets/${meetId}/lock/access`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allowedCoachIds: [...nextIds] }),
+      });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => ({}));
+        throw new Error(payload?.error ?? `Unable to save edit access (${res.status}).`);
+      }
+      await Promise.all([
+        loadLockAccess(),
+        refreshLockStatus(),
+      ]);
+      triggerNoticeFlash();
+      return true;
+    } catch (err) {
+      setLockAccessError(err instanceof Error ? err.message : "Unable to save edit access.");
+      return false;
+    } finally {
+      setLockAccessSaving(false);
+    }
+  }, [canManageLockAccess, loadLockAccess, meetId, refreshLockStatus, triggerNoticeFlash]);
+
   const isPublished = meetStatus === "PUBLISHED";
   const canViewPublishedSheets = meetStatus === "PUBLISHED";
   const canViewCheckinSheet = meetStatus === "READY_FOR_CHECKIN";
   const isEditablePhase = isEditableMeetPhase(meetStatus);
   const lockAccessDenied = lockAccessLoaded && !canManageLockAccess && !canAcquireMeetLock;
-  const isMeetCoordinator = Boolean(currentUsername) && Boolean(coordinatorUsername) && currentUsername === coordinatorUsername;
+  const isMeetCoordinator = serverIsCoordinator;
   const canEditThisPhase = meetStatus === "DRAFT" || isMeetCoordinator || currentUserRole === "ADMIN";
   const canChangeMeetPhase =
     (isMeetCoordinator || currentUserRole === "ADMIN") &&
@@ -1511,14 +1525,6 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
   const canEditAttendance = canEdit || coachAttendanceEditScopeWithoutLock !== null;
   const canApplyCheckpoint = canEdit && isMeetCoordinator;
   const canShowCheckpointApply = canApplyCheckpoint && !isPublished;
-  const canCoachManageOwnScratchesWithoutLock = Boolean(
-    currentUserRole === "COACH" &&
-    !isMeetCoordinator &&
-    currentUserId &&
-    currentUserTeamId &&
-    teams.some((team) => team.id === currentUserTeamId) &&
-    lockAccessDraftIds.has(currentUserId),
-  );
   const canViewScratches =
     meetStatus === "READY_FOR_CHECKIN" &&
     (isMeetCoordinator || currentUserRole === "ADMIN" || isCoachOnMeetTeam);
@@ -1528,7 +1534,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
   const scratchManageTeamIds =
     currentUserRole === "ADMIN" || isMeetCoordinator
       ? teams.map((team) => team.id)
-      : canCoachManageOwnScratchesWithoutLock && currentUserTeamId
+      : isCoachOnMeetTeam && currentUserTeamId
         ? [currentUserTeamId]
         : [];
   const canManageScratchEntry = canViewScratches && scratchManageTeamIds.length > 0;
@@ -1644,6 +1650,12 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
 
   useEffect(() => { void load(); void loadActivity(); void loadCheckpoints(); }, [load, loadActivity, loadCheckpoints]);
   useEffect(() => { void loadLockAccess(); }, [loadLockAccess]);
+  useEffect(() => {
+    const refresh = () => { void loadLockAccess(!showEditAccessModal); };
+    const timer = setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [loadLockAccess, showEditAccessModal]);
   useEffect(() => {
     if (canManageLockAccess && lockAccessLoaded) return;
     setShowEditAccessModal(false);
@@ -2169,31 +2181,34 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
       scrollPairingsRowIntoView(nextId);
     });
   }, [pairingsSorted, scrollPairingsRowIntoView, selectedPairingId]);
+  const candidateFilters = useCandidateFilters({
+    enforceAgeGap: settings.enforceAgeGapCheck,
+    enforceWeightCheck: settings.enforceWeightCheck,
+    firstYearOnlyWithFirstYear: settings.firstYearOnlyWithFirstYear,
+    girlsWrestleGirls: settings.girlsWrestleGirls,
+  }, settings.allowSameTeamMatches);
+  const [candidateLimits, setCandidateLimits] = useState<CandidateLimits | null>(null);
+  const [loadedCandidateKey, setLoadedCandidateKey] = useState("");
   const selectedMatchCount = selectedPairingId ? getMatchCount(selectedPairingId) : 0;
 
   // Fetch candidate opponents based on current pairing constraints.
-  async function loadCandidates(wrestlerId: string, overrides?: Partial<typeof settings>) {
+  async function loadCandidates(wrestlerId: string, query = candidateFilters.query) {
     if (!wrestlerId) {
       setCandidates([]);
       return;
     }
-    const effectiveSettings = { ...settings, ...overrides };
-      const qs = new URLSearchParams({
-        wrestlerId,
-        limit: "20",
-        enforceAgeGap: String(effectiveSettings.enforceAgeGapCheck),
-        enforceWeightCheck: String(effectiveSettings.enforceWeightCheck),
-        firstYearOnlyWithFirstYear: String(effectiveSettings.firstYearOnlyWithFirstYear),
-        allowSameTeamMatches: String(effectiveSettings.allowSameTeamMatches),
-        girlsWrestleGirls: String(effectiveSettings.girlsWrestleGirls),
-      });
+    const qs = new URLSearchParams(query);
+    qs.set("wrestlerId", wrestlerId);
     const reqId = candidatesReqIdRef.current + 1;
     candidatesReqIdRef.current = reqId;
     const res = await fetch(`/api/meets/${meetId}/candidates?${qs.toString()}`);
     if (reqId !== candidatesReqIdRef.current) return;
     if (!res.ok) return;
     const json = await res.json();
+    if (reqId !== candidatesReqIdRef.current) return;
+    setCandidateLimits(json.limits ?? null);
     setCandidates(json.candidates ?? []);
+    setLoadedCandidateKey(wrestlerId + "?" + query);
   }
 
   // Refresh meet + activity after mat changes.
@@ -2359,34 +2374,15 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     };
   }, [pairingContext, canEdit]);
 
-  const candidateFetchConfig = useMemo(() => ({
-    enforceAgeGapCheck: settings.enforceAgeGapCheck,
-    enforceWeightCheck: settings.enforceWeightCheck,
-    firstYearOnlyWithFirstYear: settings.firstYearOnlyWithFirstYear,
-    allowSameTeamMatches: settings.allowSameTeamMatches,
-    girlsWrestleGirls: settings.girlsWrestleGirls,
-    version: candidateRefreshVersion,
-  }), [
-    settings.enforceAgeGapCheck,
-    settings.enforceWeightCheck,
-    settings.firstYearOnlyWithFirstYear,
-    settings.allowSameTeamMatches,
-    settings.girlsWrestleGirls,
-    candidateRefreshVersion,
-  ]);
-
+  const candidateQuery = candidateFilters.query;
   useEffect(() => {
-    if (!selectedPairingId) {
+    if (!selectedPairingId || (maxMatchesPerWrestler !== null && selectedMatchCount >= maxMatchesPerWrestler)) {
+      candidatesReqIdRef.current += 1;
       setCandidates([]);
       return;
     }
-    if (maxMatchesPerWrestler !== null && selectedMatchCount >= maxMatchesPerWrestler) {
-      setCandidates([]);
-      return;
-    }
-    const { version: _version, ...query } = candidateFetchConfig;
-    void loadCandidates(selectedPairingId, query);
-  }, [selectedPairingId, candidateFetchConfig, maxMatchesPerWrestler, selectedMatchCount]);
+    void loadCandidates(selectedPairingId, candidateQuery);
+  }, [selectedPairingId, candidateQuery, candidateRefreshVersion, maxMatchesPerWrestler, selectedMatchCount]);
   const topMeetCoordinatorDisplay =
     coordinatorDisplay ?? (lockAccessLoaded && !coordinatorAssigned ? "Not assigned" : null);
   const hasHomeInfo = Boolean(topMeetCoordinatorDisplay);
@@ -2446,31 +2442,21 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     return sortValueCompare(getValue(a), getValue(b), currentSort.dir);
   });
   // Filter candidates against match limits and pairing rules.
-  const availableFiltered = candidates
+  const availableFiltered = (loadedCandidateKey === selectedPairingId + "?" + candidateQuery ? candidates : [])
     .filter(() => {
       if (!target) return true;
       if (maxMatchesPerWrestler === null) return true;
       return targetMatchCount < maxMatchesPerWrestler;
     })
-    .filter((c) => settings.allowSameTeamMatches || c.opponent.teamId !== target?.teamId)
-    .filter((c) => !settings.girlsWrestleGirls || c.opponent.isGirl === target?.isGirl)
-    .filter((c) => {
-      if (!settings.firstYearOnlyWithFirstYear) return true;
-      const o = c.opponent;
-      const tFirst = (target?.experienceYears ?? 0) <= 0;
-      const oFirst = o.experienceYears <= 0;
-      return tFirst === oFirst;
-    })
     .filter((c) => {
       if (!target) return true;
       return !currentOpponentIds.has(c.opponent.id);
-    })
-    .map((c) => ({ opponent: c.opponent, score: c.score }));
+    });
   // Sort candidate list by the chosen column.
   const availableSorted = [...availableFiltered].sort((a, b) => {
-    const getValue = (row: { opponent: Wrestler; score: number }) => {
+    const getValue = (row: { opponent: Wrestler; score: number; rankingScore: number }) => {
       const w = row.opponent;
-      if (availableSort.key === "score") return Math.abs(row.score);
+      if (availableSort.key === "score") return row.rankingScore;
       if (availableSort.key === "last") return w.last;
       if (availableSort.key === "first") return w.first;
       if (availableSort.key === "team") return teamSymbol(w.teamId);
@@ -2484,7 +2470,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     };
     return sortValueCompare(getValue(a), getValue(b), availableSort.dir);
   });
-  const availableDisplay = availableSorted.slice(0, 20);
+  const availableDisplay = availableSorted;
   // Preserve stored red/green ordering for checkpoint diffs.
   const getCheckpointBoutOrder = useCallback((b: { redId: string; greenId: string; redTeam?: string; greenTeam?: string }) => {
     return { leftId: b.redId, rightId: b.greenId, leftTeam: b.redTeam, rightTeam: b.greenTeam };
@@ -4539,6 +4525,38 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
         .wall-chart-section {
           margin-top: 24px;
         }
+        @media (max-width: 700px) {
+          .meet-detail {
+            --meet-side-pad: 12px;
+            padding-top: 12px;
+          }
+          .meet-detail .app-header,
+          .meet-home-info,
+          .meet-heading-actions {
+            flex-wrap: wrap;
+          }
+          .meet-home-info {
+            flex-basis: 100%;
+          }
+          .meet-heading-actions {
+            width: 100%;
+            margin-left: 0;
+          }
+          .meet-heading-name-row {
+            gap: 6px;
+          }
+          .tab-bar {
+            flex-wrap: wrap;
+            padding: 0 4px;
+          }
+          .tab-button {
+            padding: 7px 8px;
+            font-size: 12px;
+          }
+          .tab-button + .tab-button {
+            margin-left: 0;
+          }
+        }
         @media print {
           body {
             background: #fff;
@@ -4594,6 +4612,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
                     className="nav-btn secondary home-coordinator-btn"
                     onClick={() => {
                       setLockAccessError(null);
+                      setLockAccessDraftIds(new Set(lockAccessCoaches.filter((coach) => coach.canAcquireLock).map((coach) => coach.id)));
                       setShowEditAccessModal(true);
                     }}
                   >
@@ -4604,16 +4623,14 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
             )}
           </div>
         </div>
+      {coordinatorGrants.length > 0 && <div style={{ padding: "6px 12px", fontSize: 13 }}>
+        {coordinatorGrants.map(grant => <div key={grant.userId}>Deputy coordinator: {grant.name}</div>)}
+      </div>}
+      {delegationEnded && <p role="status">Coordinator access has been revoked.</p>}
         <div
           className="lock-release-banner"
-          style={{
-            visibility:
-              !hasImplicitCheckinEdit && wantsEdit && lockState.status === "acquired" && inactivityRemainingMs !== null
-                ? inactivityRemainingMs <= 30 * 1000
-                  ? "visible"
-                  : "hidden"
-                : "hidden",
-          }}
+          hidden={hasImplicitCheckinEdit || !wantsEdit || lockState.status !== "acquired"
+            || inactivityRemainingMs === null || inactivityRemainingMs > 30 * 1000}
         >
           Lock will be released due to inactivity in:{" "}
           <b>{inactivityRemainingMs !== null ? formatInactivityCountdown(inactivityRemainingMs) : ""}</b>
@@ -5419,7 +5436,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
                                 align="left"
                                 style={Number.isFinite(signedScore) ? { color: deltaColor(signedScore) } : undefined}
                               >
-                                {Number.isFinite(signedScore) ? signedScore.toFixed(2) : ""}
+                                {Number.isFinite(signedScore) ? (signedScore > 0 ? "+" : "") + signedScore.toFixed(2) : ""}
                               </td>
                               <td align="left">
                                 {getMatchCount(opponentId)}
@@ -5533,7 +5550,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
                     <h3 className="pairings-heading" style={{ margin: "10px 0 6px" }}>
                       Possible additional matches:
                     </h3>
-                  <div className="pairings-table-wrapper additional-matches-wrapper">
+                  <div className="pairings-table-wrapper additional-matches-wrapper" role="region" aria-label="Possible additional matches">
                   <table className="pairings-table" cellPadding={4} style={{ borderCollapse: "collapse" }}>
                     <colgroup>
                       {availableColumnWidthsForView.map((w, idx) => (
@@ -5637,7 +5654,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
                                 align="left"
                                 style={Number.isFinite(score) ? { color: deltaColor(score) } : undefined}
                               >
-                                {Number.isFinite(score) ? score.toFixed(2) : ""}
+                                {Number.isFinite(score) ? (score > 0 ? "+" : "") + score.toFixed(2) : ""}
                               </td>
                             <td align="left">{getMatchCount(o.id)}</td>
                             <td
@@ -5722,31 +5739,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
                     <div style={{ marginTop: 10, fontSize: 13, color: "#666" }}>
                       Note: Click on wrestler name to add or remove.
                     </div>
-                    <div
-                      className="setup-control-row additional-match-controls"
-                      style={{ marginTop: 16 }}
-                    >
-                      <label><input type="checkbox" checked={settings.enforceAgeGapCheck} onChange={async e => {
-                        const enforceAgeGapCheck = e.target.checked;
-                        setSettings(s => ({ ...s, enforceAgeGapCheck }));
-                      }} /> Enforce Age check</label>
-                      <label><input type="checkbox" checked={settings.enforceWeightCheck} onChange={async e => {
-                        const enforceWeightCheck = e.target.checked;
-                        setSettings(s => ({ ...s, enforceWeightCheck }));
-                      }} /> Enforce Weight check</label>
-                      <label><input type="checkbox" checked={settings.firstYearOnlyWithFirstYear} onChange={async e => {
-                        const checked = e.target.checked;
-                        setSettings(s => ({ ...s, firstYearOnlyWithFirstYear: checked }));
-                      }} /> First-year only rule</label>
-                      <label><input type="checkbox" checked={settings.girlsWrestleGirls} onChange={async e => {
-                        const girlsWrestleGirls = e.target.checked;
-                        setSettings(s => ({ ...s, girlsWrestleGirls }));
-                      }} /> Girls wrestle girls</label>
-                      <label><input type="checkbox" checked={settings.allowSameTeamMatches} onChange={async e => {
-                        const allowSameTeamMatches = e.target.checked;
-                        setSettings(s => ({ ...s, allowSameTeamMatches }));
-                      }} /> Include same team</label>
-                    </div>
+                    <CandidateFilters filters={candidateFilters} limits={candidateLimits} />
                   </>
                 )}
           </div>
@@ -6391,8 +6384,9 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
             canManageScratchEntry={canManageScratchEntry}
             canManageScratchMatches={canManageScratchMatches}
             manageableTeamIds={scratchManageTeamIds}
+            showOwnTeamScratchForm={isCoachOnMeetTeam && !isMeetCoordinator}
+            currentUserId={currentUserId}
             currentUserTeamId={currentUserTeamId}
-            meetCoordinatorLabel={coordinatorDisplay}
             onEnsureLock={ensureMeetLock}
             onRefresh={async () => {
               await load();
@@ -6410,7 +6404,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
       {showEditAccessModal && canManageLockAccess && lockAccessLoaded && (
         <ModalPortal>
           <div className="modal-backdrop" onClick={handleEditAccessDone}>
-            <div className="modal-card edit-access-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-card edit-access-modal" role="dialog" aria-modal="true" aria-label="Coordinator access" onClick={(e) => e.stopPropagation()}>
               <h3 style={{ margin: 0 }}>Grant Edit Access</h3>
               <div className="edit-access-intro">
                 Select which coaches can edit the meet. The Meet Coordinator always keeps access.
@@ -6541,6 +6535,12 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
                 >
                   Only me
                 </button>
+              </div>
+              {canManageCoordinators && <div style={{ borderTop: "1px solid #ccd6e0", paddingTop: 12 }}>
+                <h4 style={{ margin: 0 }}>Deputy coordinator</h4>
+                <CoordinatorAccess meetId={meetId} coaches={lockAccessCoaches.filter(coach => coach.teamId === homeTeamId && coach.id !== currentUserId)} grants={coordinatorGrants} onChanged={async () => { await loadLockAccess(false); await loadActivity(); }} />
+              </div>}
+              <div className="edit-access-footer">
                 <button type="button" className="nav-btn" onClick={handleEditAccessDone}>
                   Done
                 </button>

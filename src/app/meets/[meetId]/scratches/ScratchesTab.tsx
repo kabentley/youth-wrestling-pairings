@@ -2,6 +2,10 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import CandidateFilters, { useCandidateFilters, type CandidateLimits } from "../CandidateFilters";
+
+import CheckInChecklist, { useLocalCheckIn } from "./CheckInChecklist";
+
 import { adjustTeamTextColor } from "@/lib/contrastText";
 import { formatTeamName } from "@/lib/formatTeamName";
 import { isCheckinCheckpointName } from "@/lib/meetPhase";
@@ -37,6 +41,7 @@ type Wrestler = {
   skill: number;
   isGirl: boolean;
   birthdate?: string;
+  active?: boolean;
   status?: WrestlerStatus;
 };
 
@@ -78,6 +83,7 @@ type CheckpointPayload = {
 type Candidate = {
   opponent: Wrestler;
   score: number;
+  rankingScore: number;
 };
 
 type SortState = {
@@ -99,8 +105,9 @@ type ScratchesTabProps = {
   canManageScratchEntry: boolean;
   canManageScratchMatches: boolean;
   manageableTeamIds: string[];
+  showOwnTeamScratchForm: boolean;
+  currentUserId: string | null;
   currentUserTeamId: string | null;
-  meetCoordinatorLabel?: string | null;
   onEnsureLock: (force?: boolean) => Promise<boolean>;
   onRefresh: () => Promise<void>;
 };
@@ -134,6 +141,11 @@ function isScratchRosterStatus(status?: WrestlerStatus) {
 
 function wrestlerName(wrestler: Wrestler) {
   return `${wrestler.first} ${wrestler.last}`.trim();
+}
+
+function compareWrestlerNames(a: Wrestler, b: Wrestler) {
+  return a.last.localeCompare(b.last, undefined, { sensitivity: "base" })
+    || a.first.localeCompare(b.first, undefined, { sensitivity: "base" });
 }
 
 function formatBoutNumber(mat?: number | null, order?: number | null) {
@@ -252,11 +264,16 @@ export default function ScratchesTab({
   canManageScratchEntry,
   canManageScratchMatches,
   manageableTeamIds,
+  showOwnTeamScratchForm,
+  currentUserId,
   currentUserTeamId,
-  meetCoordinatorLabel = null,
   onEnsureLock,
   onRefresh,
 }: ScratchesTabProps) {
+  const localCheckInTeam = teams.find(team => team.id === currentUserTeamId);
+  const { checkedInIds, setCheckedIn } = useLocalCheckIn(meetId, currentUserId, localCheckInTeam?.id ?? null);
+  const [workspace, setWorkspace] = useState<"scratches" | "check-in">("scratches");
+  const [showCheckedIn, setShowCheckedIn] = useState(false);
   const visibleScratchTeams = canViewScratchMatchWorkspace
     ? teams
     : teams.filter((team) => manageableTeamIds.includes(team.id));
@@ -277,7 +294,9 @@ export default function ScratchesTab({
     : orderedTeams.length > 0
       ? orderedTeams[0].id
       : null;
-  const [activeTeamId, setActiveTeamId] = useState<string | null>(initialActiveTeamId);
+  const ownScratchTeamId = showOwnTeamScratchForm && manageableTeamIds.length === 1 ? manageableTeamIds[0] : null;
+  const [selectedScratchTeamId, setActiveTeamId] = useState<string | null>(initialActiveTeamId);
+  const activeTeamId = ownScratchTeamId ?? selectedScratchTeamId;
   const [selectedDetailWrestlerId, setSelectedDetailWrestlerId] = useState<string | null>(null);
   const [candidateRows, setCandidateRows] = useState<Candidate[]>([]);
   const [candidateError, setCandidateError] = useState<string | null>(null);
@@ -295,6 +314,7 @@ export default function ScratchesTab({
   const [pendingArrivalAdds, setPendingArrivalAdds] = useState<Set<string>>(new Set());
   const [scratchSaveLoading, setScratchSaveLoading] = useState(false);
   const [showScratchModal, setShowScratchModal] = useState(false);
+  const showScratchEntry = Boolean(ownScratchTeamId) || showScratchModal;
   const [showUnexpectedArrivalsModal, setShowUnexpectedArrivalsModal] = useState(false);
   const [localTeamCheckins, setLocalTeamCheckins] = useState<Map<string, TeamCheckinInfo>>(
     new Map(
@@ -311,18 +331,13 @@ export default function ScratchesTab({
   const [addLoadingId, setAddLoadingId] = useState<string | null>(null);
   const [removeLoadingId, setRemoveLoadingId] = useState<string | null>(null);
   const [autoPairingLoading, setAutoPairingLoading] = useState(false);
-  const [, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [currentSort, setCurrentSort] = useState<SortState>({ key: "score", dir: "asc" });
   const [availableSort, setAvailableSort] = useState<SortState>({ key: "score", dir: "asc" });
   const [scratchSearch, setScratchSearch] = useState("");
   const [unexpectedArrivalSearch, setUnexpectedArrivalSearch] = useState("");
-  const [settings, setSettings] = useState({
-    enforceAgeGapCheck: true,
-    enforceWeightCheck: true,
-    firstYearOnlyWithFirstYear: true,
-    allowSameTeamMatches: false,
-    girlsWrestleGirls: true,
-  });
+  const [candidateLimits, setCandidateLimits] = useState<CandidateLimits | null>(null);
+  const [loadedCandidateKey, setLoadedCandidateKey] = useState("");
   const [isPhoneLayout, setIsPhoneLayout] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [scratchesFontSize, setScratchesFontSize] = useState(DEFAULT_SCRATCHES_TAB_FONT_SIZE);
@@ -528,12 +543,20 @@ export default function ScratchesTab({
 
   const teamRoster = wrestlers
     .filter((wrestler) => wrestler.teamId === activeTeamId && isScratchRosterStatus(effectiveScratchStatus(wrestler)))
-    .sort((a, b) => {
-      const last = a.last.localeCompare(b.last, undefined, { sensitivity: "base" });
-      if (last !== 0) return last;
-      return a.first.localeCompare(b.first, undefined, { sensitivity: "base" });
-    });
-  const filteredTeamRoster = teamRoster.filter((wrestler) =>
+    .sort(compareWrestlerNames);
+  const checkInRoster = localCheckInTeam
+    ? wrestlers.filter(wrestler => wrestler.teamId === localCheckInTeam.id
+      && wrestler.active !== false && isReplacementEligible(wrestler.status)).sort(compareWrestlerNames)
+    : [];
+  function isLocallyCheckedIn(wrestler: Wrestler) {
+    return wrestler.teamId === localCheckInTeam?.id && checkedInIds.has(wrestler.id)
+      && effectiveScratchStatus(wrestler) !== "ABSENT";
+  }
+  const possibleScratches = showCheckedIn ? teamRoster : teamRoster.filter(wrestler => !isLocallyCheckedIn(wrestler));
+  const emptyScratchRosterMessage = teamRoster.length === 0 ? "No scheduled wrestlers on this team."
+    : possibleScratches.length === 0 ? "All wrestlers on this team have checked in."
+    : "No wrestlers match this search.";
+  const filteredTeamRoster = possibleScratches.filter((wrestler) =>
     fuzzyMatches(`${wrestler.first} ${wrestler.last}`, scratchSearch),
   );
   const unexpectedArrivalsRoster = wrestlers
@@ -595,6 +618,8 @@ export default function ScratchesTab({
 
   const selectedWrestler = selectedDetailWrestlerId ? wrestlerMap.get(selectedDetailWrestlerId) ?? null : null;
   const selectedCandidateWrestlerId = selectedWrestler?.id ?? null;
+  const candidateFilters = useCandidateFilters();
+  const candidateQuery = candidateFilters.query;
   const selectedTeam = selectedWrestler ? teamMap.get(selectedWrestler.teamId) ?? null : null;
   const selectedMatchCount = selectedWrestler ? (matchCounts.get(selectedWrestler.id) ?? 0) : 0;
   const selectedWrestlerAge = selectedWrestler ? ageYears(selectedWrestler.birthdate)?.toFixed(1) ?? "--" : "--";
@@ -629,15 +654,8 @@ export default function ScratchesTab({
     let cancelled = false;
     setCandidateLoading(true);
     setCandidateError(null);
-    const params = new URLSearchParams({
-      wrestlerId: selectedCandidateWrestlerId,
-      limit: "20",
-      enforceAgeGap: String(settings.enforceAgeGapCheck),
-      enforceWeightCheck: String(settings.enforceWeightCheck),
-      firstYearOnlyWithFirstYear: String(settings.firstYearOnlyWithFirstYear),
-      allowSameTeamMatches: String(settings.allowSameTeamMatches),
-      girlsWrestleGirls: String(settings.girlsWrestleGirls),
-    });
+    const params = new URLSearchParams(candidateQuery);
+    params.set("wrestlerId", selectedCandidateWrestlerId);
     fetch(`/api/meets/${meetId}/candidates?${params.toString()}`, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) {
@@ -649,6 +667,8 @@ export default function ScratchesTab({
       .then((payload) => {
         if (cancelled) return;
         setCandidateRows(Array.isArray(payload?.candidates) ? payload.candidates : []);
+        setCandidateLimits(payload?.limits ?? null);
+        setLoadedCandidateKey(selectedCandidateWrestlerId + "?" + candidateQuery);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -662,16 +682,12 @@ export default function ScratchesTab({
       cancelled = true;
     };
   }, [
+    candidateQuery,
     candidateRefreshVersion,
     maxMatchesPerWrestler,
     meetId,
     selectedCandidateWrestlerId,
     selectedMatchCount,
-    settings.allowSameTeamMatches,
-    settings.enforceAgeGapCheck,
-    settings.enforceWeightCheck,
-    settings.firstYearOnlyWithFirstYear,
-    settings.girlsWrestleGirls,
   ]);
   const newMatches = localBouts
     .filter((bout) => !baselineBoutKeys.has(pairKey(bout.redId, bout.greenId)))
@@ -742,18 +758,17 @@ export default function ScratchesTab({
   const availableFiltered = (
     maxMatchesPerWrestler !== null && selectedMatchCount >= maxMatchesPerWrestler
       ? []
-      : candidateRows
+      : (loadedCandidateKey === selectedCandidateWrestlerId + "?" + candidateQuery ? candidateRows : [])
           .filter((row) => !currentBouts.some((bout) => (
             (bout.redId === row.opponent.id && bout.greenId === selectedWrestler?.id) ||
             (bout.greenId === row.opponent.id && bout.redId === selectedWrestler?.id)
           )))
-          .map((row) => ({ opponent: row.opponent, score: row.score }))
   );
 
   const availableSorted = [...availableFiltered].sort((a, b) => {
     const getValue = (row: (typeof availableFiltered)[number]) => {
       const opponent = row.opponent;
-      if (availableSort.key === "score") return Math.abs(row.score);
+      if (availableSort.key === "score") return row.rankingScore;
       if (availableSort.key === "last") return opponent.last;
       if (availableSort.key === "first") return opponent.first;
       if (availableSort.key === "team") return teamSymbol(opponent.teamId);
@@ -768,8 +783,8 @@ export default function ScratchesTab({
     return sortValueCompare(getValue(a), getValue(b), availableSort.dir);
   });
 
-  const availableDisplay = availableSorted.slice(0, 20);
-  const showCandidateLoadingState = candidateLoading && candidateRows.length === 0;
+  const availableDisplay = availableSorted;
+  const showCandidateLoadingState = candidateLoading && availableFiltered.length === 0;
 
   function toggleSort(setter: React.Dispatch<React.SetStateAction<SortState>>, key: string) {
     setter((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
@@ -911,6 +926,7 @@ export default function ScratchesTab({
     if (!manageableTeamIdSet.has(teamId)) return;
     clearPendingScratchChanges();
     setActiveTeamId(teamId);
+    setShowCheckedIn(false);
     setScratchSearch("");
     setUnexpectedArrivalSearch("");
     setShowUnexpectedArrivalsModal(false);
@@ -921,6 +937,10 @@ export default function ScratchesTab({
     clearPendingScratchChanges();
     setShowUnexpectedArrivalsModal(false);
     setShowScratchModal(false);
+    if (ownScratchTeamId) {
+      setNotice(null);
+      setWorkspace("check-in");
+    }
   }
 
   async function completeScratchModal() {
@@ -1180,6 +1200,7 @@ export default function ScratchesTab({
     paddingTop: 0,
   };
   const useTouchModalLayout = isPhoneLayout || isTouchDevice;
+  const useInlinePhoneScratchLayout = Boolean(ownScratchTeamId && isPhoneLayout);
   const modalCardStyle = {
     width: useTouchModalLayout ? "min(100%, 720px)" : "min(760px, 100%)",
     maxHeight: useTouchModalLayout
@@ -1206,13 +1227,44 @@ export default function ScratchesTab({
     whiteSpace: "nowrap" as const,
   };
 
+  function scratchRosterRowStyle(wrestler: Wrestler) {
+    if (effectiveScratchStatus(wrestler) === "ABSENT") {
+      return { absent: true, label: "scratched", background: "#f8eded", border: "#dfc1c1", text: "#7a3d3d" };
+    }
+    if (isLocallyCheckedIn(wrestler)) {
+      return { absent: false, label: "Checked in", background: "#eef0f2", border: "#d1d5db", text: "#374151" };
+    }
+    return { absent: false, label: null, background: "#e6f7e6", border: "#c7ddc7", text: "inherit" };
+  }
+
+  function renderScratchRosterStatus(row: ReturnType<typeof scratchRosterRowStyle>) {
+    if (!row.label) return null;
+    return (
+      <span style={{
+        border: `1px solid ${row.absent ? "#d0b2b2" : row.border}`,
+        borderRadius: 999,
+        background: row.absent ? "#fff7f7" : "#fff",
+        color: row.text,
+        display: "inline-flex",
+        alignItems: "center",
+        minHeight: 20,
+        fontSize: 11,
+        fontWeight: 700,
+        padding: "1px 8px",
+        lineHeight: 1,
+        whiteSpace: "nowrap",
+        flex: "0 0 auto",
+      }}>{row.label}</span>
+    );
+  }
+
   function renderScratchRosterContent() {
     if (!isPhoneLayout) {
       return (
         <>
           {filteredTeamRoster.length === 0 && (
             <div style={{ color: "#5a6673", fontSize: 13, padding: "6px 4px" }}>
-              {teamRoster.length === 0 ? "No scheduled wrestlers on this team." : "No wrestlers match this search."}
+              {emptyScratchRosterMessage}
             </div>
           )}
           {filteredTeamRoster.length > 0 && (
@@ -1223,21 +1275,18 @@ export default function ScratchesTab({
               </colgroup>
               <tbody>
                 {filteredTeamRoster.map((wrestler) => {
-                  const effectiveStatus = effectiveScratchStatus(wrestler);
-                  const absent = effectiveStatus === "ABSENT";
+                  const row = scratchRosterRowStyle(wrestler);
                   const beforeOpponents = baselineOpponentsText(wrestler.id);
-                  const rowBackground = absent ? "#f8eded" : "#e6f7e6";
-                  const rowBorder = absent ? "#dfc1c1" : "#c7ddc7";
                   return (
                     <tr
                       key={wrestler.id}
                       onClick={() => {
                         if (!canManageScratchEntry || scratchSaveLoading) return;
-                        queueScratchChange(wrestler.id, !absent);
+                        queueScratchChange(wrestler.id, !row.absent);
                       }}
                       style={{
-                        background: rowBackground,
-                        borderTop: `1px solid ${rowBorder}`,
+                        background: row.background,
+                        borderTop: `1px solid ${row.border}`,
                         cursor: !canManageScratchEntry || scratchSaveLoading ? "default" : "pointer",
                       }}
                     >
@@ -1246,28 +1295,7 @@ export default function ScratchesTab({
                           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {wrestler.first} {wrestler.last}
                           </span>
-                          <span
-                            aria-hidden={!absent}
-                            style={{
-                              border: "1px solid #d0b2b2",
-                              borderRadius: 999,
-                              background: "#fff7f7",
-                              color: "#7a3d3d",
-                              display: "inline-flex",
-                              alignItems: "center",
-                              minHeight: 20,
-                              fontSize: 11,
-                              fontWeight: 700,
-                              padding: "1px 8px",
-                              lineHeight: 1,
-                              whiteSpace: "nowrap",
-                              flex: "0 0 auto",
-                              textTransform: "lowercase",
-                              visibility: absent ? "visible" : "hidden",
-                            }}
-                          >
-                            scratched
-                          </span>
+                          {renderScratchRosterStatus(row)}
                         </div>
                       </td>
                       <td
@@ -1296,27 +1324,27 @@ export default function ScratchesTab({
       <div style={{ display: "grid", gap: 4 }}>
         {filteredTeamRoster.length === 0 && (
           <div style={{ color: "#5a6673", fontSize: 14, padding: "6px 4px", lineHeight: 1.15 }}>
-            {teamRoster.length === 0 ? "No scheduled wrestlers on this team." : "No wrestlers match this search."}
+            {emptyScratchRosterMessage}
           </div>
         )}
         {filteredTeamRoster.map((wrestler) => {
-          const effectiveStatus = effectiveScratchStatus(wrestler);
-          const absent = effectiveStatus === "ABSENT";
+          const row = scratchRosterRowStyle(wrestler);
           return (
             <div
               key={wrestler.id}
               onClick={() => {
                 if (!canManageScratchEntry || scratchSaveLoading) return;
-                queueScratchChange(wrestler.id, !absent);
+                queueScratchChange(wrestler.id, !row.absent);
               }}
               style={{
-                border: `1px solid ${absent ? "#dfc1c1" : "#c7ddc7"}`,
+                border: `1px solid ${row.border}`,
                 borderRadius: 8,
-                background: absent ? "#f8eded" : "#e6f7e6",
+                background: row.background,
                 padding: "6px 8px",
                 display: "flex",
                 justifyContent: "space-between",
                 gap: 8,
+                minHeight: 36,
                 alignItems: "center",
                 lineHeight: 1.05,
                 cursor: !canManageScratchEntry || scratchSaveLoading ? "default" : "pointer",
@@ -1325,27 +1353,7 @@ export default function ScratchesTab({
               <div style={{ minWidth: 0, color: teamTextColor(wrestler.teamId), fontSize: 14, fontWeight: 700, lineHeight: 1.02 }}>
                 {wrestler.first} {wrestler.last}
               </div>
-              <span
-                aria-hidden={!absent}
-                style={{
-                  ...mobileActionButtonStyle,
-                  border: "1px solid #d0b2b2",
-                  borderRadius: 999,
-                  background: "#fff7f7",
-                  color: "#7a3d3d",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  minHeight: 20,
-                  padding: "1px 8px",
-                  lineHeight: 1,
-                  cursor: "inherit",
-                  flex: "0 0 auto",
-                  textTransform: "lowercase",
-                  visibility: absent ? "visible" : "hidden",
-                }}
-              >
-                scratched
-              </span>
+              {renderScratchRosterStatus(row)}
             </div>
           );
         })}
@@ -1471,12 +1479,25 @@ export default function ScratchesTab({
       className="panel fill"
       style={{
         display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr)",
         gap: 14,
         padding: isPhoneLayout ? 8 : 16,
         height: "auto",
       }}
     >
-      <div style={{ display: "flex", justifyContent: canManageScratchEntry ? "space-between" : "flex-start", gap: isPhoneLayout ? 8 : 12, alignItems: "flex-start", flexWrap: "wrap" }}>
+      {localCheckInTeam && currentUserId && (
+        <div role="group" aria-label="Scratches view" style={{ display: "flex", gap: 6, borderBottom: "1px solid var(--line)" }}>
+          <button type="button" className={`nav-btn${workspace === "check-in" ? " primary" : ""}`}
+            aria-pressed={workspace === "check-in"} onClick={() => setWorkspace("check-in")}>Check-in</button>
+          <button type="button" className={`nav-btn${workspace === "scratches" ? " primary" : ""}`}
+            aria-pressed={workspace === "scratches"} onClick={() => setWorkspace("scratches")}>Enter Scratches</button>
+        </div>
+      )}
+      {workspace === "check-in" && localCheckInTeam && currentUserId ? (
+        <CheckInChecklist key={localCheckInTeam.id} teamName={localCheckInTeam.name} wrestlers={checkInRoster}
+          checkedInIds={checkedInIds} setCheckedIn={setCheckedIn} />
+      ) : <>
+      {!ownScratchTeamId && <div style={{ display: "flex", justifyContent: canManageScratchEntry ? "space-between" : "flex-start", gap: isPhoneLayout ? 8 : 12, alignItems: "flex-start", flexWrap: "wrap" }}>
         {canManageScratchEntry && (
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: isPhoneLayout ? 8 : 10 }}>
             <div style={{ fontSize: 18, fontWeight: 700, color: "#243041", marginRight: 4, lineHeight: isPhoneLayout ? 1.05 : undefined }}>
@@ -1662,14 +1683,9 @@ export default function ScratchesTab({
             </div>
           </div>
         )}
-        {!canManageScratchEntry && (
-          <div className="notice" style={{ margin: 0, textAlign: "left" }}>
-            Coaches need edit access from the Meet Coordinator to enter scratches. Contact {meetCoordinatorLabel ?? "the Meet Coordinator"} for access.
-          </div>
-        )}
-      </div>
+      </div>}
 
-      {canViewScratchMatchWorkspace ? (
+      {!ownScratchTeamId && (canViewScratchMatchWorkspace ? (
         <div
           style={{
             display: "grid",
@@ -1936,7 +1952,7 @@ export default function ScratchesTab({
                                     <td align="left" style={pairingsBodyCellStyle}>{opponent?.experienceYears ?? ""}</td>
                                     <td align="left" style={pairingsBodyCellStyle}>{opponent?.skill ?? ""}</td>
                                     <td align="left" style={{ ...pairingsBodyCellStyle, color: Number.isFinite(signedScore) ? deltaColor(signedScore) : undefined }}>
-                                      {Number.isFinite(signedScore) ? signedScore.toFixed(2) : ""}
+                                      {Number.isFinite(signedScore) ? (signedScore > 0 ? "+" : "") + signedScore.toFixed(2) : ""}
                                     </td>
                                     <td align="left" style={pairingsBodyCellStyle}>{matchCounts.get(opponentId) ?? 0}</td>
                                     <td align="left" style={pairingsBodyCellStyle}>{formatBoutNumber(bout.mat, bout.order)}</td>
@@ -1971,7 +1987,7 @@ export default function ScratchesTab({
                       <h3 style={{ margin: "4px 0 0", fontSize: 18, fontWeight: 700, color: "#243041" }}>
                         Possible additional matches:
                       </h3>
-                      <div style={{ border: "1px solid #d7dee8", borderRadius: 10, overflow: "hidden", minHeight: 0, flex: 1 }}>
+                      <div role="region" aria-label="Possible additional matches" style={{ border: "1px solid #d7dee8", borderRadius: 10, overflow: "hidden", minHeight: 0, flex: 1 }}>
                         <div style={{ height: "100%", minHeight: "min(26dvh, 280px)", overflow: "auto" }}>
                           <table cellPadding={4} style={pairingsTableStyle}>
                             <colgroup>
@@ -2050,7 +2066,7 @@ export default function ScratchesTab({
                                     <td align="left" style={pairingsBodyCellStyle}>{opponent.experienceYears}</td>
                                     <td align="left" style={pairingsBodyCellStyle}>{opponent.skill}</td>
                                     <td align="left" style={{ ...pairingsBodyCellStyle, color: Number.isFinite(score) ? deltaColor(score) : undefined }}>
-                                      {loading ? "Adding..." : Number.isFinite(score) ? score.toFixed(2) : ""}
+                                      {loading ? "Adding..." : Number.isFinite(score) ? (score > 0 ? "+" : "") + score.toFixed(2) : ""}
                                     </td>
                                     <td align="left" style={pairingsBodyCellStyle}>{matches}</td>
                                   </tr>
@@ -2060,65 +2076,7 @@ export default function ScratchesTab({
                           </table>
                         </div>
                       </div>
-                      <div
-                        style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}
-                      >
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={settings.enforceAgeGapCheck}
-                            onChange={(e) => {
-                              const enforceAgeGapCheck = e.target.checked;
-                              setSettings((current) => ({ ...current, enforceAgeGapCheck }));
-                            }}
-                          />{" "}
-                          Enforce Age check
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={settings.enforceWeightCheck}
-                            onChange={(e) => {
-                              const enforceWeightCheck = e.target.checked;
-                              setSettings((current) => ({ ...current, enforceWeightCheck }));
-                            }}
-                          />{" "}
-                          Enforce Weight check
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={settings.firstYearOnlyWithFirstYear}
-                            onChange={(e) => {
-                              const firstYearOnlyWithFirstYear = e.target.checked;
-                              setSettings((current) => ({ ...current, firstYearOnlyWithFirstYear }));
-                            }}
-                          />{" "}
-                          First-year only rule
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={settings.girlsWrestleGirls}
-                            onChange={(e) => {
-                              const girlsWrestleGirls = e.target.checked;
-                              setSettings((current) => ({ ...current, girlsWrestleGirls }));
-                            }}
-                          />{" "}
-                          Girls wrestle girls
-                        </label>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={settings.allowSameTeamMatches}
-                            onChange={(e) => {
-                              const allowSameTeamMatches = e.target.checked;
-                              setSettings((current) => ({ ...current, allowSameTeamMatches }));
-                            }}
-                          />{" "}
-                          Include same team
-                        </label>
-                      </div>
+                      <CandidateFilters filters={candidateFilters} limits={candidateLimits} layout="scratches" />
                     </div>
 
                     <div style={{ fontSize: 13, color: "#666" }}>
@@ -2277,7 +2235,7 @@ export default function ScratchesTab({
                               </td>
                               <td style={pairingsBodyCellStyle}>{formatBoutNumber(bout.mat, bout.order)}</td>
                               <td style={{ ...pairingsBodyCellStyle, color: typeof bout.pairingScore === "number" ? deltaColor(bout.pairingScore) : undefined }}>
-                                {typeof bout.pairingScore === "number" ? bout.pairingScore.toFixed(2) : ""}
+                                {typeof bout.pairingScore === "number" ? (bout.pairingScore > 0 ? "+" : "") + bout.pairingScore.toFixed(2) : ""}
                               </td>
                               <td style={pairingsBodyCellStyle}>
                                 <span
@@ -2323,11 +2281,11 @@ export default function ScratchesTab({
             Open your team and finish check-in when your wrestlers are accounted for.
           </div>
         </div>
-      )}
+      ))}
 
-      {showScratchModal && (
+      {showScratchEntry && (
         <div
-          style={{
+          style={ownScratchTeamId ? undefined : {
             position: "fixed",
             inset: 0,
             background: "rgba(20, 26, 36, 0.48)",
@@ -2343,13 +2301,19 @@ export default function ScratchesTab({
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            style={modalCardStyle}
+            style={ownScratchTeamId ? {
+              ...modalCardStyle, width: "100%", maxHeight: undefined, boxShadow: "none",
+              overflow: useInlinePhoneScratchLayout ? "visible" : "hidden",
+            } : modalCardStyle}
           >
             <div style={{ padding: isPhoneLayout ? "12px 10px 8px" : "16px 18px 10px", borderBottom: "1px solid #e5e8ee" }}>
               <div style={{ fontSize: isPhoneLayout ? 18 : 22, fontWeight: 800, color: "#243041", display: "flex", alignItems: "center", flexWrap: "wrap", lineHeight: isPhoneLayout ? 1.05 : undefined }}>
                 <span>Enter scratches for:</span>
                 {teamTitleLabel(activeTeam)}
               </div>
+              {ownScratchTeamId && teamCheckinMap.get(ownScratchTeamId)?.checkinCompletedAt && (
+                <p style={{ margin: "6px 0 0", color: "#1d5b2a" }}>Team check-in complete</p>
+              )}
             </div>
 
             <div style={{ padding: modalBodyPadding, display: "flex", flexDirection: "column", minHeight: 0 }}>
@@ -2368,6 +2332,12 @@ export default function ScratchesTab({
                   style={{ flex: 1, minWidth: 0, padding: isPhoneLayout ? "8px 10px" : "6px 8px", fontSize: isPhoneLayout ? 16 : 13 }}
                 />
               </div>
+              {teamRoster.some(isLocallyCheckedIn) && (
+                <label style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 8, fontSize: 13 }}>
+                  <input type="checkbox" checked={showCheckedIn} onChange={event => setShowCheckedIn(event.target.checked)} />
+                  Show checked-in wrestlers
+                </label>
+              )}
               <div
                 style={{
                   flex: 1,
@@ -2394,7 +2364,7 @@ export default function ScratchesTab({
                     </thead>
                   </table>
                 )}
-                <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: isPhoneLayout ? 6 : 4 }}>
+                <div role="region" aria-label="Possible Scratches" style={{ flex: 1, minHeight: 0, maxHeight: ownScratchTeamId && !useInlinePhoneScratchLayout ? "60svh" : undefined, overflowY: useInlinePhoneScratchLayout ? undefined : "auto", padding: isPhoneLayout ? 6 : 4 }}>
                   {renderScratchRosterContent()}
                 </div>
               </div>
@@ -2404,16 +2374,21 @@ export default function ScratchesTab({
               style={{
                 padding: modalFooterPadding,
                 borderTop: "1px solid #e5e8ee",
-                display: "grid",
-                gap: 10,
+                display: useInlinePhoneScratchLayout ? "flex" : "grid",
+                gap: useInlinePhoneScratchLayout ? 6 : 10,
+                ...(useInlinePhoneScratchLayout && {
+                  position: "sticky", bottom: 0, zIndex: 2, flexWrap: "wrap",
+                  alignItems: "center", justifyContent: "space-between", background: "#fff",
+                }),
               }}
             >
+              {ownScratchTeamId && notice && <div role="status" style={{ flexBasis: "100%" }}>{notice}</div>}
               <button
                 type="button"
                 className="nav-btn secondary"
                 onClick={openUnexpectedArrivalsModal}
                 disabled={!canManageScratchEntry || scratchSaveLoading}
-                style={isPhoneLayout ? { width: "100%" } : undefined}
+                style={useInlinePhoneScratchLayout ? mobileActionButtonStyle : isPhoneLayout ? { width: "100%" } : undefined}
               >
                 Unexpected arrivals
               </button>
@@ -2423,7 +2398,7 @@ export default function ScratchesTab({
                   className="nav-btn"
                   onClick={cancelScratchModal}
                   disabled={scratchSaveLoading}
-                  style={isPhoneLayout ? { width: "100%" } : undefined}
+                  style={useInlinePhoneScratchLayout ? mobileActionButtonStyle : isPhoneLayout ? { width: "100%" } : undefined}
                 >
                   Cancel
                 </button>
@@ -2432,7 +2407,7 @@ export default function ScratchesTab({
                   className="nav-btn primary"
                   onClick={() => void completeScratchModal()}
                   disabled={!canManageScratchEntry || scratchSaveLoading}
-                  style={isPhoneLayout ? { width: "100%" } : undefined}
+                  style={useInlinePhoneScratchLayout ? { ...mobileActionButtonStyle, minHeight: 36 } : isPhoneLayout ? { width: "100%" } : undefined}
                 >
                   {scratchSaveLoading ? "Saving..." : "Done"}
                 </button>
@@ -2441,7 +2416,7 @@ export default function ScratchesTab({
           </div>
         </div>
       )}
-      {showScratchModal && showUnexpectedArrivalsModal && (
+      {showScratchEntry && showUnexpectedArrivalsModal && (
         <div
           style={{
             position: "fixed",
@@ -2524,6 +2499,7 @@ export default function ScratchesTab({
           </div>
         </div>
       )}
+      </>}
     </section>
   );
 }

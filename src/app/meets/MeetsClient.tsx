@@ -593,6 +593,24 @@ export default function MeetsPage({
     () => visibleMeets.filter(m => normalizeMeetPhase(m.status) === "PUBLISHED"),
     [visibleMeets],
   );
+  const publishedMeetGroups = useMemo(() => {
+    const groups = new Map<string, Meet[]>();
+    for (const meet of publishedMeets) {
+      const date = new Date(meet.date).toISOString().slice(0, 10);
+      const group = groups.get(date);
+      if (group) group.push(meet);
+      else groups.set(date, [meet]);
+    }
+    return Array.from(groups, ([date, meets]) => ({ date, meets }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }, [publishedMeets]);
+  const [publishedGroupOpen, setPublishedGroupOpen] = useState<Record<string, boolean>>({});
+  const setAllPublishedGroupsOpen = (open: boolean) => {
+    setPublishedGroupOpen(previous => ({
+      ...previous,
+      ...Object.fromEntries(publishedMeetGroups.map(group => [group.date, open])),
+    }));
+  };
 
   const renderMeetList = (meetList: typeof visibleMeets, emptyText: string) => (
     <div className="meet-list">
@@ -1001,6 +1019,25 @@ export default function MeetsPage({
           display: grid;
           gap: 10px;
         }
+        .published-date-group + .published-date-group {
+          margin-top: 24px;
+        }
+        .published-date-heading {
+          margin: 0 0 10px;
+          padding-bottom: 8px;
+          border-bottom: 1px solid var(--line);
+          font-size: 16px;
+          cursor: pointer;
+        }
+        .published-date-heading h3 {
+          display: inline;
+          margin: 0;
+          font-size: inherit;
+        }
+        .published-date-heading:focus-visible {
+          outline: 2px solid currentColor;
+          outline-offset: 3px;
+        }
         .meet-item {
           border: 1px solid var(--line);
           border-radius: 8px;
@@ -1225,8 +1262,32 @@ export default function MeetsPage({
         <section className="card">
           <div className="card-header-row">
             <h2 className="card-title">Published Meets</h2>
+            {role === "ADMIN" && publishedMeetGroups.length > 0 && (
+              <div className="card-header-actions">
+                <button type="button" className="nav-btn" onClick={() => setAllPublishedGroupsOpen(true)}>Expand all</button>
+                <button type="button" className="nav-btn" onClick={() => setAllPublishedGroupsOpen(false)}>Collapse all</button>
+              </div>
+            )}
           </div>
-          {renderMeetList(publishedMeets, "No published meets.")}
+          {publishedMeetGroups.length === 0
+            ? renderMeetList(publishedMeets, "No published meets.")
+            : publishedMeetGroups.map((group, index) => {
+              const openByDefault = index === 0 || group.meets.length < 3;
+              return (
+                <details key={group.date} className="published-date-group" open={publishedGroupOpen[group.date] ?? openByDefault}>
+                  <summary className="published-date-heading" onClick={event => {
+                    event.preventDefault();
+                    setPublishedGroupOpen(previous => ({
+                      ...previous,
+                      [group.date]: !(previous[group.date] ?? openByDefault),
+                    }));
+                  }}>
+                    <h3>{formatMeetDisplayDate(group.date)} ({group.meets.length} {group.meets.length === 1 ? "meet" : "meets"})</h3>
+                  </summary>
+                  {renderMeetList(group.meets, "No published meets.")}
+                </details>
+              );
+            })}
         </section>
       </div>
       {isCreateModalOpen && (

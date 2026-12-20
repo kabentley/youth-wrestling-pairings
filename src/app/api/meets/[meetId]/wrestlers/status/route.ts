@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
 import { getCoachAttendanceEditScopeWithoutLock } from "@/lib/meetAttendanceEditScope";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { getMeetLockError, requireMeetLock } from "@/lib/meetLock";
 import { normalizeMeetPhase } from "@/lib/meetPhase";
 import { buildCoachSafeStatusAttribution, preserveParentResponseStatus } from "@/lib/meetStatusAttribution";
@@ -34,7 +35,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
   if (!meet || meet.deletedAt) {
     return NextResponse.json({ error: "Meet not found" }, { status: 404 });
   }
-  const isCoordinator = meet.homeTeam?.headCoachId === user.id;
+  const isCoordinator = (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator;
   const meetPhase = normalizeMeetPhase(meet.status);
   const meetTeamIds = new Set(meet.meetTeams.map((entry) => entry.teamId));
   const userTeamId = user.teamId;

@@ -40,9 +40,14 @@ test("coaches and admins share one conversation with names and times", async ({ 
     await page.getByLabel("Comment", { exact: true }).fill("Thanks, I will take a look.");
     await page.getByRole("button", { name: "Post comment" }).click();
     await expect(page.getByRole("status")).toHaveText("Comment posted.");
-    await coach.getByRole("button", { name: "Refresh" }).click();
+    await coach.reload();
     const discussion = coach.getByRole("list", { name: "Discussion" });
     await expect(discussion).toContainText("Thanks, I will take a look.");
+    const adminComment = discussion.getByRole("listitem").filter({ hasText: "Thanks, I will take a look." });
+    await expect(adminComment).toHaveCSS("background-color", "rgb(239, 246, 255)");
+    await expect(adminComment).toHaveCSS("border-left-color", "rgb(37, 99, 235)");
+    await expect(page.getByRole("listitem").filter({ hasText: "Thanks, I will take a look." }))
+      .toHaveCSS("border-left-color", "rgb(37, 99, 235)");
     await expect(discussion).toContainText("coach Test");
     await expect(discussion).toContainText("othercoach Test");
     await expect(discussion.locator("time")).toHaveCount(3);
@@ -61,11 +66,15 @@ test("coaches and admins share one conversation with names and times", async ({ 
       await signIn(viewer, username);
       expect((await viewer.request.get("/api/feedback")).status()).toBe(403);
       expect((await viewer.request.post("/api/feedback", { data: { body: "Blocked" } })).status()).toBe(403);
+      expect((await viewer.request.patch(`/api/feedback/messages/${messages[0].id}`, { data: { body: "Blocked" } })).status()).toBe(403);
+      expect((await viewer.request.delete(`/api/feedback/messages/${messages[0].id}`)).status()).toBe(403);
+      expect((await viewer.request.post(`/api/feedback/messages/${messages[0].id}/reactions`, { data: { emoji: "👍", active: true } })).status()).toBe(403);
       await expect(viewer.getByRole("link", { name: "Feedback", exact: true })).toHaveCount(0);
     }
     await db.feedbackMessage.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ threadId: messages[0].threadId, authorId: admin.id, authorName: "Test admin", authorRole: "ADMIN", body: "Scrolling test comment " + i })) });
-    await coach.getByRole("button", { name: "Refresh" }).click();
+    await coach.reload();
     await expect(discussion.getByRole("listitem")).toHaveCount(28);
+    await coach.getByLabel("Comment", { exact: true }).fill("Draft for layout check");
     for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
       await coach.setViewportSize(viewport);
       await discussion.evaluate(el => { el.scrollTop = el.scrollHeight; });

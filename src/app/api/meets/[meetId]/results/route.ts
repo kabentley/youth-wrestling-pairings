@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { db } from "@/lib/db";
 import { logMeetChange } from "@/lib/meetActivity";
+import { getMeetCoordinatorAccess } from "@/lib/meetCoordinator";
 import { requireAnyRole, requireSession } from "@/lib/rbac";
 
 const CompleteSchema = z.object({
@@ -148,7 +149,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ meetId:
       ...meet,
       viewerRole: user.role,
       canManageResultsCompletion:
-        user.role === "ADMIN" || Boolean(meet.homeTeam?.headCoachId && meet.homeTeam.headCoachId === user.id),
+        user.role === "ADMIN" || (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator,
     },
     bouts: filtered.map(b => ({
       id: b.id,
@@ -204,7 +205,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
     },
   });
   if (!meet || meet.deletedAt) return NextResponse.json({ error: "Meet not found" }, { status: 404 });
-  const isCoordinator = Boolean(meet.homeTeam?.headCoachId && meet.homeTeam.headCoachId === user.id);
+  const isCoordinator = (await getMeetCoordinatorAccess(meetId, user.id)).isCoordinator;
   const canManageResultsCompletion = user.role === "ADMIN" || isCoordinator;
   if (!canManageResultsCompletion) {
     return NextResponse.json(

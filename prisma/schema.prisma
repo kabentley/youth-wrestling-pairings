@@ -35,6 +35,10 @@ model Team {
 }
 
 model League {
+  pairingWeightFactor Float @default(1)
+  pairingAgeFactor Float @default(1)
+  pairingExperienceFactor Float @default(4)
+  pairingSkillFactor Float @default(15)
   id       String  @id @default(cuid())
   name     String?
   website  String?
@@ -52,6 +56,8 @@ model League {
   skillAllowancePctPerPoint Float @default(0.4)
   maxAgeGapYears Float @default(1)
   maxWeightDiffPct Float @default(10)
+  maxSkillGap Float?
+  maxExperienceGapYears Float?
 }
 
 model Wrestler {
@@ -121,6 +127,7 @@ model Meet {
   meetComments MeetComment[]
   rejectedPairs MeetRejectedPair[]
   checkpoints MeetCheckpoint[]
+  coordinatorAccesses MeetCoordinatorAccess[]
   lockAccesses MeetLockAccess[]
   notificationLogs NotificationLog[]
 }
@@ -291,6 +298,7 @@ resultAt       DateTime?
 
 // --- NextAuth.js models ---
 model User {
+  coordinatorAccesses MeetCoordinatorAccess[]
   role          String   @default("PARENT")
   sessionVersion Int      @default(1)
   id            String   @id @default(cuid())
@@ -324,6 +332,7 @@ model User {
   completedTeamCheckins MeetTeam[] @relation("MeetTeamCheckinCompletedBy")
   feedbackThread FeedbackThread?
   feedbackMessages FeedbackMessage[]
+  feedbackReactions FeedbackReaction[]
   notificationLogs NotificationLog[]
   children      UserChild[]
 
@@ -434,6 +443,36 @@ model FeedbackMessage {
   authorName String
   authorRole String
   body String
+  replyToId String?
+  replyTo FeedbackMessage? @relation("FeedbackReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies FeedbackMessage[] @relation("FeedbackReplies")
+  editedAt DateTime?
+  deletedAt DateTime?
+  reactions FeedbackReaction[]
   createdAt DateTime @default(now())
   @@index([threadId, createdAt])
+}
+
+model FeedbackReaction {
+  id String @id @default(cuid())
+  messageId String
+  message FeedbackMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji String
+  createdAt DateTime @default(now())
+  @@unique([messageId, userId, emoji])
+  @@index([userId])
+}
+
+model MeetCoordinatorAccess {
+  meetId String
+  userId String
+  grantedById String
+  grantedAt DateTime @default(now())
+  revokedAt DateTime?
+  meet Meet @relation(fields: [meetId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([meetId, userId])
+  @@index([userId])
 }
