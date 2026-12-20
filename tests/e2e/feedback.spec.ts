@@ -72,17 +72,22 @@ test("coaches and admins share one conversation with names and times", async ({ 
       await expect(viewer.getByRole("link", { name: "Feedback", exact: true })).toHaveCount(0);
     }
     await db.feedbackMessage.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ threadId: messages[0].threadId, authorId: admin.id, authorName: "Test admin", authorRole: "ADMIN", body: "Scrolling test comment " + i })) });
-    await coach.reload();
-    await expect(discussion.getByRole("listitem")).toHaveCount(28);
-    await coach.getByLabel("Comment", { exact: true }).fill("Draft for layout check");
     for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
       await coach.setViewportSize(viewport);
-      await discussion.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await coach.reload();
+      await expect(discussion.getByRole("listitem")).toHaveCount(28);
+      await expect(discussion.getByRole("listitem").last()).toBeInViewport();
+      const scrollPosition = await discussion.evaluate(el => ({ top: el.scrollTop, remaining: el.scrollHeight - el.clientHeight - el.scrollTop }));
+      expect(scrollPosition.top).toBeGreaterThan(0);
+      expect(Math.abs(scrollPosition.remaining)).toBeLessThanOrEqual(1);
+
+      await discussion.evaluate(el => { el.scrollTop = 0; });
+      await coach.getByLabel("Comment", { exact: true }).fill("Draft for layout check");
+      expect(await discussion.evaluate(el => el.scrollTop)).toBe(0);
       const box = await coach.getByLabel("Comment", { exact: true }).boundingBox();
       const button = await coach.getByRole("button", { name: "Post comment" }).boundingBox();
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(button!.y + button!.height).toBeLessThanOrEqual(viewport.height);
-      expect(await discussion.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
     }
     await coach.setViewportSize({ width: 390, height: 844 });
     expect(await coach.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

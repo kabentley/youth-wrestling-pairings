@@ -46,6 +46,10 @@ async function readResponse(response: Response) {
   return data;
 }
 
+function scrollDiscussionToBottom(discussion: HTMLOListElement | null) {
+  if (discussion) discussion.scrollTop = discussion.scrollHeight;
+}
+
 export default function FeedbackClient() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [viewerId, setViewerId] = useState("");
@@ -124,7 +128,7 @@ export default function FeedbackClient() {
       {error && !editing && !deleting && <p role="alert" className={styles.error}>{error}</p>}
       <span role="status" className={styles.srOnly}>{loading ? "Loading discussion…" : notice}</span>
       {!loading && <>
-        <ol className={styles.messages} aria-label="Discussion" tabIndex={0}>
+        <ol ref={scrollDiscussionToBottom} className={styles.messages} aria-label="Discussion" tabIndex={0}>
           {messages.filter(message => !message.deletedAt).map(message => {
             const mine = message.authorId === viewerId;
             const isAdmin = message.authorRole === "ADMIN";
