@@ -128,9 +128,7 @@ export default function FeedbackClient() {
   return <main className={styles.page}>
     <AppHeader links={[{ href: "/", label: "Home" }, { href: "/rosters", label: "Rosters" }, { href: "/meets", label: "Meets" }, { href: "/admin", label: "Admin", minRole: "ADMIN" }]} />
     <div className={styles.container}>
-      <div className={styles.heading}><div><h1>App feedback</h1>{!loading && <p>{viewerIsAdmin
-        ? "Use Reply on a coach’s message to respond privately."
-        : "Only you and admins can see your feedback and replies."}</p>}</div></div>
+      <div className={styles.heading}><div><h1>App feedback</h1><p>Report a problem, suggest an improvement, or ask a question about the app.</p></div></div>
       {error && !editing && !deleting && <p role="alert" className={styles.error}>{error}</p>}
       <span role="status" className={styles.srOnly}>{loading ? "Loading discussion…" : notice}</span>
       {!loading && <>

@@ -25,6 +25,14 @@ test("coaches see only their feedback and replies, while admins see every conver
     const other = await contexts[1].newPage();
     await signIn(coach, "coach");
     await coach.goto("/feedback");
+    const comment = coach.getByLabel("Comment", { exact: true });
+    const description = coach.getByText("Report a problem, suggest an improvement, or ask a question about the app.");
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+      await coach.setViewportSize(viewport);
+      await expect(comment).toBeInViewport();
+      const [descriptionBox, commentBox] = await Promise.all([description.boundingBox(), comment.boundingBox()]);
+      expect(commentBox!.y - (descriptionBox!.y + descriptionBox!.height)).toBeLessThan(60);
+    }
     await coach.getByLabel("Comment", { exact: true }).fill("The mat labels are hard to read.");
     await coach.getByRole("button", { name: "Post comment" }).click();
     await expect(coach.getByRole("status")).toHaveText("Comment posted.");
@@ -35,7 +43,8 @@ test("coaches see only their feedback and replies, while admins see every conver
     await signIn(other, "othercoach");
     await other.goto("/feedback");
     const otherDiscussion = other.getByRole("list", { name: "Discussion" });
-    await expect(otherDiscussion).not.toContainText("The mat labels are hard to read.");
+    await expect(other.getByLabel("Comment", { exact: true })).toBeVisible();
+    await expect(otherDiscussion).toHaveCount(0);
     await other.getByLabel("Comment", { exact: true }).fill("I noticed that too.");
     await other.getByRole("button", { name: "Post comment" }).click();
     await expect(other.getByRole("status")).toHaveText("Comment posted.");
@@ -50,6 +59,13 @@ test("coaches see only their feedback and replies, while admins see every conver
     await coach.reload();
     const discussion = coach.getByRole("list", { name: "Discussion" });
     await expect(discussion).toContainText("Thanks, I will take a look.");
+    const [lastMessageBox, composerBox] = await Promise.all([
+      discussion.getByRole("listitem").last().boundingBox(),
+      comment.boundingBox(),
+    ]);
+    const composerGap = composerBox!.y - (lastMessageBox!.y + lastMessageBox!.height);
+    expect(composerGap).toBeGreaterThanOrEqual(0);
+    expect(composerGap).toBeLessThan(40);
     await other.reload();
     await expect(otherDiscussion).toContainText("I noticed that too.");
     await expect(otherDiscussion).not.toContainText("Thanks, I will take a look.");

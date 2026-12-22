@@ -14,7 +14,8 @@
 .form textarea { resize: none; height: clamp(60px, 12dvh, 120px); }
 .form button { justify-self: start; background: #173454; color: #fff; }
 .threads, .messages { list-style: none; padding: 0; display: grid; gap: 14px; }
-.messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; margin: 12px 0 0; padding: 3px; }
+.messages { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start; margin: 12px 0 0; padding: 3px; }
+.messages:empty { display: none; }
 .threads a { display: block; color: #173454; text-decoration: none; padding: 18px; border: 1px solid #ccd6e2; border-radius: 10px; background: #fff; }
 .threads a:hover { border-color: #2563eb; }
 .threads p { margin: 8px 0; }
