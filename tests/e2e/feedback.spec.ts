@@ -12,7 +12,7 @@ async function signIn(page: Page, username: string) {
   await expect(page).not.toHaveURL(/\/auth\/signin/);
 }
 
-test("coaches and admins share one conversation with names and times", async ({ page, browser }) => {
+test("coaches see only their feedback and replies, while admins see every conversation", async ({ page, browser }) => {
   test.setTimeout(120000);
   const db = testDb();
   const contexts = await Promise.all([browser.newContext(), browser.newContext(), browser.newContext(), browser.newContext()]);
@@ -28,37 +28,55 @@ test("coaches and admins share one conversation with names and times", async ({ 
     await coach.getByLabel("Comment", { exact: true }).fill("The mat labels are hard to read.");
     await coach.getByRole("button", { name: "Post comment" }).click();
     await expect(coach.getByRole("status")).toHaveText("Comment posted.");
+    const original = await db.feedbackMessage.findFirstOrThrow({ where: { body: "The mat labels are hard to read." } });
+    expect(original.threadId).toBe("private-app-feedback");
+    await db.feedbackThread.create({ data: { id: "shared-app-feedback", subject: "App feedback", authorName: "Coaches and admins" } });
+    await db.feedbackMessage.update({ where: { id: original.id }, data: { threadId: "shared-app-feedback" } });
     await signIn(other, "othercoach");
     await other.goto("/feedback");
-    await expect(other.getByRole("list", { name: "Discussion" })).toContainText("The mat labels are hard to read.");
+    const otherDiscussion = other.getByRole("list", { name: "Discussion" });
+    await expect(otherDiscussion).not.toContainText("The mat labels are hard to read.");
     await other.getByLabel("Comment", { exact: true }).fill("I noticed that too.");
     await other.getByRole("button", { name: "Post comment" }).click();
     await expect(other.getByRole("status")).toHaveText("Comment posted.");
     await login(page);
     await page.goto("/feedback");
-    await expect(page.getByRole("list", { name: "Discussion" })).toContainText("I noticed that too.");
+    const adminDiscussion = page.getByRole("list", { name: "Discussion" });
+    await expect(adminDiscussion).toContainText("I noticed that too.");
+    await adminDiscussion.getByRole("listitem").filter({ hasText: "The mat labels are hard to read." }).getByRole("button", { name: "Reply", exact: true }).click();
     await page.getByLabel("Comment", { exact: true }).fill("Thanks, I will take a look.");
     await page.getByRole("button", { name: "Post comment" }).click();
     await expect(page.getByRole("status")).toHaveText("Comment posted.");
     await coach.reload();
     const discussion = coach.getByRole("list", { name: "Discussion" });
     await expect(discussion).toContainText("Thanks, I will take a look.");
+    await other.reload();
+    await expect(otherDiscussion).toContainText("I noticed that too.");
+    await expect(otherDiscussion).not.toContainText("Thanks, I will take a look.");
     const adminComment = discussion.getByRole("listitem").filter({ hasText: "Thanks, I will take a look." });
     await expect(adminComment).toHaveCSS("background-color", "rgb(239, 246, 255)");
     await expect(adminComment).toHaveCSS("border-left-color", "rgb(37, 99, 235)");
     await expect(page.getByRole("listitem").filter({ hasText: "Thanks, I will take a look." }))
       .toHaveCSS("border-left-color", "rgb(37, 99, 235)");
     await expect(discussion).toContainText("coach Test");
-    await expect(discussion).toContainText("othercoach Test");
-    await expect(discussion.locator("time")).toHaveCount(3);
+    await expect(discussion).not.toContainText("othercoach Test");
+    await expect(discussion.locator("time")).toHaveCount(2);
     for (const time of await discussion.locator("time").all()) {
       await expect(time).toHaveAttribute("datetime", /\d{4}-\d{2}-\d{2}T/);
       await expect(time).not.toContainText("Eastern");
     }
-    expect(await db.feedbackThread.count()).toBe(1);
+    expect(await db.feedbackThread.count()).toBe(2);
     const messages = await db.feedbackMessage.findMany({ orderBy: { createdAt: "asc" } });
     expect(messages.map(m => m.authorRole)).toEqual(["COACH", "COACH", "ADMIN"]);
+    expect(messages.map(m => m.threadId)).toEqual(["shared-app-feedback", "private-app-feedback", "private-app-feedback"]);
     expect(messages[2].authorId).toBe(admin.id);
+    expect(messages[2].replyToId).toBe(messages[0].id);
+    for (const message of [messages[0], messages[2]]) {
+      expect((await other.request.post("/api/feedback", { data: { body: "Cross-coach reply", replyToId: message.id } })).status()).toBe(404);
+      expect((await other.request.patch(`/api/feedback/messages/${message.id}`, { data: { body: "Cross-coach edit" } })).status()).toBe(404);
+      expect((await other.request.delete(`/api/feedback/messages/${message.id}`)).status()).toBe(404);
+      expect((await other.request.post(`/api/feedback/messages/${message.id}/reactions`, { data: { emoji: "👍", active: true } })).status()).toBe(404);
+    }
     expect((await coach.request.post("/api/feedback", { data: { body: "   " } })).status()).toBe(400);
     expect((await coach.request.post("/api/feedback", { data: { body: "x".repeat(10001) } })).status()).toBe(400);
     for (const [index, username] of [[2, "parent"], [3, "tableworker"]] as const) {
@@ -71,11 +89,11 @@ test("coaches and admins share one conversation with names and times", async ({ 
       expect((await viewer.request.post(`/api/feedback/messages/${messages[0].id}/reactions`, { data: { emoji: "👍", active: true } })).status()).toBe(403);
       await expect(viewer.getByRole("link", { name: "Feedback", exact: true })).toHaveCount(0);
     }
-    await db.feedbackMessage.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ threadId: messages[0].threadId, authorId: admin.id, authorName: "Test admin", authorRole: "ADMIN", body: "Scrolling test comment " + i })) });
+    await db.feedbackMessage.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ threadId: messages[2].threadId, replyToId: messages[2].id, authorId: admin.id, authorName: "Test admin", authorRole: "ADMIN", body: "Scrolling test comment " + i })) });
     for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
       await coach.setViewportSize(viewport);
       await coach.reload();
-      await expect(discussion.getByRole("listitem")).toHaveCount(28);
+      await expect(discussion.getByRole("listitem")).toHaveCount(27);
       await expect(discussion.getByRole("listitem").last()).toBeInViewport();
       const scrollPosition = await discussion.evaluate(el => ({ top: el.scrollTop, remaining: el.scrollHeight - el.clientHeight - el.scrollTop }));
       expect(scrollPosition.top).toBeGreaterThan(0);
@@ -91,6 +109,12 @@ test("coaches and admins share one conversation with names and times", async ({ 
     }
     await coach.setViewportSize({ width: 390, height: 844 });
     expect(await coach.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await page.request.delete(`/api/feedback/messages/${messages[0].id}`)).ok()).toBe(true);
+    await coach.reload();
+    await expect(discussion).toContainText("Thanks, I will take a look.");
+    await expect(discussion).not.toContainText("The mat labels are hard to read.");
+    await other.reload();
+    await expect(otherDiscussion).not.toContainText("Thanks, I will take a look.");
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     await db.$disconnect();

@@ -1,6 +1,5 @@
 "use client";
 
-// Shared discussion with linked replies, author-owned editing, and reactions.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import styles from "./feedback.module.css";
@@ -53,6 +52,7 @@ function scrollDiscussionToBottom(discussion: HTMLOListElement | null) {
 export default function FeedbackClient() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [viewerId, setViewerId] = useState("");
+  const [viewerIsAdmin, setViewerIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +71,11 @@ export default function FeedbackClient() {
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const data = await readResponse(await fetch("/api/feedback", { signal, cache: "no-store" }));
-    if (!signal?.aborted) { setMessages(data.thread?.messages ?? []); setViewerId(data.viewerId); }
+    if (!signal?.aborted) {
+      setMessages(data.thread?.messages ?? []);
+      setViewerId(data.viewerId);
+      setViewerIsAdmin(data.isAdmin);
+    }
   }, []);
 
   useEffect(() => {
@@ -124,7 +128,9 @@ export default function FeedbackClient() {
   return <main className={styles.page}>
     <AppHeader links={[{ href: "/", label: "Home" }, { href: "/rosters", label: "Rosters" }, { href: "/meets", label: "Meets" }, { href: "/admin", label: "Admin", minRole: "ADMIN" }]} />
     <div className={styles.container}>
-      <div className={styles.heading}><div><h1>App feedback</h1><p>Report an issue, ask a question, or suggest an improvement.</p></div></div>
+      <div className={styles.heading}><div><h1>App feedback</h1>{!loading && <p>{viewerIsAdmin
+        ? "Use Reply on a coach’s message to respond privately."
+        : "Only you and admins can see your feedback and replies."}</p>}</div></div>
       {error && !editing && !deleting && <p role="alert" className={styles.error}>{error}</p>}
       <span role="status" className={styles.srOnly}>{loading ? "Loading discussion…" : notice}</span>
       {!loading && <>
@@ -151,8 +157,8 @@ export default function FeedbackClient() {
                 <div className={styles.actions} aria-label={`Actions for ${message.authorName}'s comment`}>
                   <button type="button" title="Reply / quote" aria-label="Reply" disabled={busy} onClick={() => startReply(message)}><Icon name="reply" /></button>
                   <button type="button" title="Add reaction" aria-label="Add reaction" aria-expanded={picker === message.id} disabled={busy} onClick={() => setPicker(picker === message.id ? null : message.id)}><Icon name="react" /></button>
-                  {mine && <><button type="button" title="Edit" aria-label="Edit comment" disabled={busy} onClick={() => { setEditing(message); setEditDraft(message.body); setError(""); }}><Icon name="edit" /></button>
-                    <button type="button" title="Delete" aria-label="Delete comment" disabled={busy} onClick={() => { setDeleting(message); setError(""); }}><Icon name="delete" /></button></>}
+                  {mine && <button type="button" title="Edit" aria-label="Edit comment" disabled={busy} onClick={() => { setEditing(message); setEditDraft(message.body); setError(""); }}><Icon name="edit" /></button>}
+                  {(mine || viewerIsAdmin) && <button type="button" title="Delete" aria-label="Delete comment" disabled={busy} onClick={() => { setDeleting(message); setError(""); }}><Icon name="delete" /></button>}
                 </div>
                 {picker === message.id && <div className={styles.reactionPicker} role="group" aria-label="Choose a reaction">
                   {feedbackReactionChoices.map(emoji => { const active = reactions.some(r => r.userId === viewerId && r.emoji === emoji); return <button type="button" key={emoji} disabled={busy} title={feedbackReactionLabels[emoji]} aria-description={feedbackReactionLabels[emoji]} aria-label={`${active ? "Remove" : "Add"} ${emoji} reaction`} aria-pressed={active} onClick={() => void change(message, "POST", { emoji, active: !active }, "/reactions")}>{emoji}</button>; })}
@@ -178,7 +184,7 @@ export default function FeedbackClient() {
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.dialogActions}><button type="button" disabled={busy} onClick={() => setEditing(null)}>Cancel</button><button disabled={busy || !editDraft.trim()}>Save comment</button></div>
       </form></FeedbackDialog>}
-      {deleting && <FeedbackDialog title="Delete comment?" busy={busy} close={() => setDeleting(null)}><p>Delete your comment? Replies will remain, but the original text and its reactions will be removed.</p><blockquote className={styles.quote}>{deleting.body}</blockquote>
+      {deleting && <FeedbackDialog title="Delete comment?" busy={busy} close={() => setDeleting(null)}><p>The comment and its reactions will be removed. Replies will remain.</p><blockquote className={styles.quote}>{deleting.body}</blockquote>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.dialogActions}><button disabled={busy} onClick={() => setDeleting(null)}>Cancel</button><button className={styles.danger} disabled={busy} onClick={() => void change(deleting, "DELETE")}>Delete comment</button></div>
       </FeedbackDialog>}

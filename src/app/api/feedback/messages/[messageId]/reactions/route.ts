@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { db } from "@/lib/db";
-import { feedbackError, feedbackViewer } from "@/lib/feedback";
+import { feedbackError, feedbackViewer, lockVisibleFeedbackMessage } from "@/lib/feedback";
 import { feedbackReactionChoices } from "@/lib/feedbackReactions";
 
 export async function POST(request: Request, { params }: { params: Promise<{ messageId: string }> }) {
@@ -15,11 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ mes
       z.object({ emoji: z.string().min(1).max(32), active: z.literal(false) }),
     ]).parse(await request.json());
     await db.$transaction(async tx => {
-      // Take the same row lock as edit/delete before changing reactions.
-      const message = await tx.feedbackMessage.findFirst({ where: { id: messageId, threadId: "shared-app-feedback", deletedAt: null } });
-      if (!message) throw new Error("NOT_FOUND");
-      const locked = await tx.feedbackMessage.updateMany({ where: { id: messageId, deletedAt: null }, data: { deletedAt: null } });
-      if (!locked.count) throw new Error("NOT_FOUND");
+      await lockVisibleFeedbackMessage(tx, user, messageId);
       if (active) {
         await tx.feedbackReaction.upsert({
           where: { messageId_userId_emoji: { messageId, userId: user.id, emoji } },

@@ -12,7 +12,7 @@ export async function PATCH(request: Request, context: Context) {
     const { messageId } = await context.params;
     const { body } = z.object({ body: feedbackBodySchema }).parse(await request.json());
     const result = await db.feedbackMessage.updateMany({
-      where: { id: messageId, threadId: "shared-app-feedback", authorId: user.id, deletedAt: null },
+      where: { id: messageId, authorId: user.id, deletedAt: null },
       data: { body, editedAt: new Date() },
     });
     if (!result.count) throw new Error("NOT_FOUND");
@@ -26,7 +26,7 @@ export async function DELETE(_request: Request, context: Context) {
     const { messageId } = await context.params;
     await db.$transaction(async tx => {
       const result = await tx.feedbackMessage.updateMany({
-        where: { id: messageId, threadId: "shared-app-feedback", authorId: user.id, deletedAt: null },
+        where: { id: messageId, deletedAt: null, ...(user.role !== "ADMIN" && { authorId: user.id }) },
         data: { body: "", deletedAt: new Date() },
       });
       if (!result.count) throw new Error("NOT_FOUND");

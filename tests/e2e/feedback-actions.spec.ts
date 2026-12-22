@@ -4,7 +4,7 @@ import { resetDb, login, testDb } from "./helpers";
 
 test.beforeEach(resetDb);
 
-test("linked replies, owner-only editing/deletion, and persistent reactions", async ({ page }) => {
+test("linked replies, owner-only editing, admin deletion, and persistent reactions", async ({ page }) => {
   test.setTimeout(120000);
   const db = testDb();
   try {
@@ -19,7 +19,7 @@ test("linked replies, owner-only editing/deletion, and persistent reactions", as
     await expect(first).toContainText(original.body);
     await expect(first.getByRole("button", { name: "Edit comment", exact: true })).toHaveCount(0);
     expect((await page.request.patch(`/api/feedback/messages/${original.id}`, { data: { body: "Unauthorized edit" } })).status()).toBe(404);
-    expect((await page.request.delete(`/api/feedback/messages/${original.id}`)).status()).toBe(404);
+    await expect(first.getByRole("button", { name: "Delete comment", exact: true })).toBeVisible();
     expect((await page.request.post(`/api/feedback/messages/${original.id}/reactions`, { data: { emoji: "invalid", active: true } })).status()).toBe(400);
     await page.getByLabel("Comment", { exact: true }).fill("My draft reply");
     await first.getByRole("button", { name: "Reply", exact: true }).click();
@@ -53,6 +53,8 @@ test("linked replies, owner-only editing/deletion, and persistent reactions", as
     await expect(first.getByRole("button", { name: /Remove 👍 reaction;/ })).toHaveCount(0);
     const savedReply = await db.feedbackMessage.findFirstOrThrow({ where: { authorId: admin.id } });
     expect(savedReply.replyToId).toBe(original.id);
+    expect(savedReply.threadId).toBe("private-app-feedback");
+    expect(await db.feedbackMessage.count({ where: { threadId: "shared-app-feedback" } })).toBe(1);
     // An idempotent reaction request never duplicates the same person's emoji.
     for (let i = 0; i < 2; i++) expect((await page.request.post(`/api/feedback/messages/${savedReply.id}/reactions`, { data: { emoji: "🙏", active: true } })).ok()).toBe(true);
     expect(await db.feedbackReaction.count({ where: { messageId: savedReply.id } })).toBe(1);
@@ -72,8 +74,10 @@ test("linked replies, owner-only editing/deletion, and persistent reactions", as
     expect((await page.request.post(`/api/feedback/messages/${savedReply.id}/reactions`, { data: { emoji: "👍", active: true } })).status()).toBe(404);
     expect((await page.request.post("/api/feedback", { data: { body: "Reply", replyToId: savedReply.id } })).status()).toBe(404);
     // Replies survive a deleted original, without an empty card or dangling quote.
-    await db.feedbackMessage.update({ where: { id: original.id }, data: { body: "", deletedAt: new Date() } });
     await db.feedbackMessage.update({ where: { id: savedReply.id }, data: { body: "Surviving reply", deletedAt: null } });
+    await first.getByRole("button", { name: "Delete comment", exact: true }).click();
+    await dialog.getByRole("button", { name: "Delete comment", exact: true }).click();
+    await expect(discussion).toContainText("Surviving reply");
     await page.reload();
     await expect(discussion.getByRole("listitem")).toHaveCount(1);
     await expect(discussion).toContainText("Surviving reply");
