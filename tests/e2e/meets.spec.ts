@@ -9,6 +9,61 @@ async function checked(response: APIResponse | Response) {
   return response.json();
 }
 
+test("retries reuse a meet and another session needs a different name", async ({ page }) => {
+  await login(page);
+  const home = await createTeam(page, "Tigers", "TIG");
+  const away = await createTeam(page, "Bears", "BEAR");
+  const db = testDb();
+  try {
+    await db.user.update({ where: { username: "admin" }, data: { teamId: home.id } });
+    const openForm = async () => {
+      await page.goto("/meets?create=1");
+      await page.getByRole("checkbox", { name: /Bears/ }).check();
+    };
+    const submitForm = async (name: string) => {
+      await page.getByRole("textbox", { name: "Meet name" }).fill(name);
+      await page.getByRole("button", { name: "Create Meet", exact: true }).click();
+      await page.getByRole("button", { name: "Create Without Emails", exact: true }).click();
+    };
+
+    const firstName = "Grades K-2: TIG-BEAR";
+    let firstId = "";
+    await page.route("**/api/meets", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      const first = await checked(await route.fetch());
+      const replay = await route.fetch();
+      expect((await checked(replay)).id).toBe(first.id);
+      firstId = first.id;
+      await route.fulfill({ response: replay });
+    });
+    await openForm();
+    await submitForm(firstName);
+    await expect(page).toHaveURL(/\/meets\/[^?]+\?edit=1/);
+    expect(await db.meet.count()).toBe(1);
+    expect(await db.meetChange.count({ where: { meetId: firstId, message: "Meet created." } })).toBe(1);
+    await page.unroute("**/api/meets");
+
+    await openForm();
+    await page.getByRole("textbox", { name: "Meet name" }).fill(` ${firstName.toLowerCase()} `);
+    await page.getByRole("button", { name: "Create Meet", exact: true }).click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toContainText("An active meet already uses this name");
+    await expect(page.getByRole("button", { name: "Create Without Emails", exact: true })).toHaveCount(0);
+    expect(await db.meet.count()).toBe(1);
+
+    const secondName = "Grades 3-8: TIG-BEAR";
+    await submitForm(secondName);
+    await expect(page).toHaveURL(/\/meets\/[^?]+\?edit=1/);
+    const sessions = await db.meet.findMany({ orderBy: { createdAt: "asc" } });
+    expect(sessions.map(meet => meet.name)).toEqual([firstName, secondName]);
+    expect(sessions[0].date).toEqual(sessions[1].date);
+
+    const data = { name: "Concurrent session", date: "2027-01-09", teamIds: [home.id, away.id], homeTeamId: home.id, sendNotificationsToParents: false };
+    const outcomes = await Promise.all(["01", "02"].map(key => page.request.post("/api/meets", { data: { ...data, requestId: key.repeat(16) } })));
+    expect(outcomes.map(response => response.status()).sort()).toEqual([200, 409]);
+    expect(await db.meet.count({ where: { name: data.name } })).toBe(1);
+  } finally { await db.$disconnect(); }
+});
+
 test("create meet, generate pairings, assign mats, save a result and lock a bout", async ({ page }) => {
   await login(page);
   const home = await createTeam(page, "Tigers", "TIG");

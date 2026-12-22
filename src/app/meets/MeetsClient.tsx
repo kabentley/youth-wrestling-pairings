@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import AppHeader from "@/components/AppHeader";
 import NumberInput from "@/components/NumberInput";
@@ -182,7 +182,7 @@ export default function MeetsPage({
   const [teams, setTeams] = useState<Team[]>([]);
   const [meets, setMeets] = useState<Meet[]>([]);
   const [isLoadingMeets, setIsLoadingMeets] = useState(true);
-  const [name, setName] = useState("");
+  const [name, setName] = useState<string | null>(null);
   const [date, setDate] = useState(DEFAULT_DATE);
   const [attendanceDeadline, setAttendanceDeadline] = useState(getDefaultAttendanceDeadline(DEFAULT_DATE));
   const [attendanceDeadlineDirty, setAttendanceDeadlineDirty] = useState(false);
@@ -205,6 +205,10 @@ export default function MeetsPage({
   const [sendNotificationsToParents, setSendNotificationsToParents] = useState(true);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isCreateNotificationModalOpen, setIsCreateNotificationModalOpen] = useState(false);
+  const [creatingMeet, setCreatingMeet] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const createPending = useRef(false);
+  const createRequestId = useRef<string | null>(null);
   const [editingMeet, setEditingMeet] = useState<Meet | null>(null);
   const [deletingMeetId, setDeletingMeetId] = useState<string | null>(null);
   const [deleteDialog, setDeleteDialog] = useState<{
@@ -238,7 +242,9 @@ export default function MeetsPage({
   );
 
   const resetFormFields = useCallback(() => {
-    setName("");
+    createRequestId.current = null;
+    setCreateError("");
+    setName(null);
     setDate(DEFAULT_DATE);
     setAttendanceDeadline(getDefaultAttendanceDeadline(DEFAULT_DATE));
     setAttendanceDeadlineDirty(false);
@@ -260,6 +266,7 @@ export default function MeetsPage({
   }, []);
 
   const closeCreateModal = useCallback((options?: { skipCreateQueryCleanup?: boolean }) => {
+    if (createPending.current) return;
     setIsCreateModalOpen(false);
     setIsCreateNotificationModalOpen(false);
     resetFormFields();
@@ -315,6 +322,7 @@ export default function MeetsPage({
   }
 
   function toggleTeam(id: string) {
+    if (name === null) setCreateError("");
     setTeamIds(prev => {
       if (currentTeamId && id === currentTeamId) return prev;
       const has = prev.includes(id);
@@ -330,7 +338,7 @@ export default function MeetsPage({
     () => buildMeetName(teamIds, teams, homeTeamId ?? null, date),
     [teamIds, teams, homeTeamId, date],
   );
-  const displayMeetName = isEditing ? name : autoMeetName;
+  const displayMeetName = name ?? editingMeet?.name ?? autoMeetName;
 
   useEffect(() => {
     if (attendanceDeadlineDirty) return;
@@ -341,7 +349,7 @@ export default function MeetsPage({
     setCheckinStartAt(getDefaultCheckinStart(date));
   }, [date, checkinStartDirty]);
 
-  async function addMeet(notifyParents: boolean) {
+  async function addMeet(notifyParents: boolean, requestId: string) {
     const normalizedTeamIds = Array.from(
       new Set([
         ...(currentTeamId ? [currentTeamId] : []),
@@ -353,6 +361,7 @@ export default function MeetsPage({
       method: "POST",
       headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestId,
           name: displayMeetName,
           date,
           attendanceDeadline: attendanceDeadline || null,
@@ -371,6 +380,10 @@ export default function MeetsPage({
     });
     const payload = await res.json().catch(() => null);
     if (!res.ok) {
+      if (res.status === 409) {
+        createRequestId.current = null;
+        setIsCreateNotificationModalOpen(false);
+      }
       const err = payload?.error ?? "Unable to create meet.";
       throw new Error(err);
     }
@@ -383,7 +396,7 @@ export default function MeetsPage({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name,
+        name: displayMeetName,
         date,
         attendanceDeadline: attendanceDeadline || null,
         location,
@@ -412,6 +425,12 @@ export default function MeetsPage({
         await updateMeet(editingMeet.id);
         closeCreateModal({ skipCreateQueryCleanup: true });
       } else {
+        const normalizedName = displayMeetName.trim().toLowerCase();
+        if (createRequestId.current === null && meets.some(meet => meet.name.trim().toLowerCase() === normalizedName)) {
+          setCreateError("An active meet already uses this name. Enter a different name for a separate session.");
+          return;
+        }
+        setCreateError("");
         setIsCreateNotificationModalOpen(true);
       }
     } catch (error) {
@@ -420,15 +439,27 @@ export default function MeetsPage({
   };
 
   const handleCreateWithNotifications = async (notifyParents: boolean) => {
+    if (createPending.current) return;
+    createPending.current = true;
+    setCreatingMeet(true);
+    setCreateError("");
+    let created: CreateMeetResponse;
     try {
       setSendNotificationsToParents(notifyParents);
-      const created = await addMeet(notifyParents);
-      closeCreateModal({ skipCreateQueryCleanup: true });
-      if (created.id) {
-        router.push(`/meets/${created.id}?edit=1`);
-      }
+      const requestId = createRequestId.current ??= Array.from(
+        crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0"),
+      ).join("");
+      created = await addMeet(notifyParents, requestId);
     } catch (error) {
-      console.error(error);
+      setCreateError(error instanceof Error ? error.message : "Unable to create meet.");
+      return;
+    } finally {
+      createPending.current = false;
+      setCreatingMeet(false);
+    }
+    closeCreateModal({ skipCreateQueryCleanup: true });
+    if (created.id) {
+      router.push(`/meets/${created.id}?edit=1`);
     }
   };
 
@@ -516,11 +547,6 @@ export default function MeetsPage({
       return teamIds[0] ?? null;
     });
   }, [teamIds, currentTeamId]);
-  useEffect(() => {
-    if (isEditing) return;
-    if (!autoMeetName) return;
-    setName(autoMeetName);
-  }, [autoMeetName, isEditing]);
   useEffect(() => {
     if (!currentTeamId) return;
     setTeamIds(prev => (prev.includes(currentTeamId) ? prev : [currentTeamId, ...prev]));
@@ -949,15 +975,6 @@ export default function MeetsPage({
           background: #fff;
           width: 100%;
         }
-        .meet-name-readonly {
-          border: 1px solid var(--line);
-          border-radius: 6px;
-          padding: 8px 10px;
-          font-size: 14px;
-          background: #f7f9fb;
-          color: #2b2b2b;
-          width: 100%;
-        }
         .input-sm {
           width: 56px;
         }
@@ -1141,6 +1158,26 @@ export default function MeetsPage({
           margin-top: 16px;
           flex-shrink: 0;
         }
+        .meet-create-progress {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+        }
+        .meet-create-error {
+          color: #b42318;
+          margin: 0 0 8px;
+        }
+        .meet-create-spinner {
+          width: 16px;
+          height: 16px;
+          border: 2px solid var(--line);
+          border-top-color: currentColor;
+          border-radius: 50%;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .meet-create-spinner { animation: meet-create-spin 0.8s linear infinite; }
+        }
+        @keyframes meet-create-spin { to { transform: rotate(1turn); } }
         .delete-modal {
           width: min(520px, 100%);
           min-height: 0;
@@ -1311,14 +1348,16 @@ export default function MeetsPage({
             </div>
             <div className="modal-body">
               <div className="row" style={{ marginBottom: 6 }}>
-                <div className="meet-name-readonly">
-                  {displayMeetName || "Meet name will appear here"}
-                </div>
+                <label style={{ display: "grid", gap: 4, flex: 1, margin: 0 }}>
+                  <span className="muted">Meet name</span>
+                  <input className="input" value={displayMeetName} onChange={event => { setName(event.target.value); setCreateError(""); }} disabled={!canManageMeets || creatingMeet} aria-describedby={createError && !isCreateNotificationModalOpen ? "meet-create-error" : undefined} />
+                </label>
               </div>
+              {createError && !isCreateNotificationModalOpen && <p className="meet-create-error" id="meet-create-error" role="alert">{createError}</p>}
               <div className="row">
                 <label style={{ display: "grid", gap: 4, flex: "1 1 220px", margin: 0 }}>
                   <span className="muted">Date</span>
-                  <input className="input" type="date" value={date} onChange={e => setDate(e.target.value)} disabled={!canManageMeets} />
+                  <input className="input" type="date" value={date} onChange={e => { setDate(e.target.value); if (name === null) setCreateError(""); }} disabled={!canManageMeets} />
                 </label>
                 <label style={{ display: "grid", gap: 4, flex: "1 1 220px", margin: 0 }}>
                   <span className="muted">Meet Location (optional)</span>
@@ -1494,22 +1533,28 @@ export default function MeetsPage({
         </div>
       )}
       {isCreateNotificationModalOpen && !isEditing && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => setIsCreateNotificationModalOpen(false)}>
+        <div className="modal-backdrop" role="dialog" aria-modal="true" onClick={() => {
+          if (!createPending.current) setIsCreateNotificationModalOpen(false);
+        }}>
           <div className="modal delete-modal" role="document" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3>Send meet notification emails?</h3>
             </div>
             <div className="modal-body">
               <p>Should parents receive notification emails for this meet after it is created and when the meet is published?</p>
+              <div role="status" className="meet-create-progress">
+                {creatingMeet && <><span className="meet-create-spinner" aria-hidden="true" />Creating meet…</>}
+              </div>
+              {createError && <p role="alert">{createError}</p>}
             </div>
             <div className="modal-actions">
-              <button className="nav-btn" onClick={() => setIsCreateNotificationModalOpen(false)}>
+              <button className="nav-btn" disabled={creatingMeet} onClick={() => setIsCreateNotificationModalOpen(false)}>
                 Cancel
               </button>
-              <button className="nav-btn" onClick={() => { void handleCreateWithNotifications(false); }}>
+              <button className="nav-btn" disabled={creatingMeet} onClick={() => { void handleCreateWithNotifications(false); }}>
                 Create Without Emails
               </button>
-              <button className="nav-btn primary" onClick={() => { void handleCreateWithNotifications(true); }}>
+              <button className="nav-btn primary" disabled={creatingMeet} onClick={() => { void handleCreateWithNotifications(true); }}>
                 Create And Send Emails
               </button>
             </div>
