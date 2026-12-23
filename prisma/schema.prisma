@@ -281,6 +281,8 @@ model Bout {
   createdAt DateTime @default(now())
 
   @@index([meetId])
+  @@index([redId])
+  @@index([greenId])
   @@index([peopleRuleUserId])
 // --- Results ---
 resultWinnerId String?

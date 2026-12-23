@@ -1737,7 +1737,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
       if (document.hidden) return;
       void loadLockAccess(!showEditAccessModal);
     };
-    const timer = setInterval(refresh, 30_000);
+    const timer = setInterval(refresh, 60_000);
     const handleVisibility = () => {
       if (!document.hidden) refresh();
     };
