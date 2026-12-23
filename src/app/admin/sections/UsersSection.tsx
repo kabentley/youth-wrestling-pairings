@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
 import CreateUserModal from "@/app/admin/components/CreateUserModal";
+import { setActingAsHintCookieInBrowser } from "@/lib/actingAsHint";
 import { formatTeamName } from "@/lib/formatTeamName";
 import { getPhoneValidationError, isValidPhoneNumber, normalizePhoneNumber, standardizePhoneNumber } from "@/lib/phone";
 import { LAST_NAME_SUFFIX_VALIDATION_MESSAGE, lastNameHasDisallowedSuffix } from "@/lib/userName";
@@ -62,6 +63,7 @@ export default function UsersSection() {
     try {
       const session = await updateSession({ action: "start-acting-as", userId: user.id });
       if (session?.actingAs && session.user?.id === user.id) {
+        setActingAsHintCookieInBrowser();
         window.location.replace("/");
         return;
       }

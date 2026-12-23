@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { withAuth } from "next-auth/middleware";
 
+import { ACTING_AS_HINT_COOKIE } from "./src/lib/actingAsHint";
+
 export default withAuth(function middleware(req) {
   const pathname = req.nextUrl.pathname;
   const token = req.nextauth.token;
@@ -23,7 +25,33 @@ export default withAuth(function middleware(req) {
       return NextResponse.redirect(url);
     }
   }
+  const hasActingAs = Boolean((token as { actingAs?: unknown } | null | undefined)?.actingAs);
+  const hasHintCookie = req.cookies.get(ACTING_AS_HINT_COOKIE)?.value === "1";
+  if (hasActingAs && !hasHintCookie) {
+    const res = NextResponse.next();
+    res.cookies.set(ACTING_AS_HINT_COOKIE, "1", {
+      path: "/",
+      sameSite: "lax",
+      secure: req.nextUrl.protocol === "https:",
+      httpOnly: false,
+    });
+    return res;
+  }
+  if (!hasActingAs && hasHintCookie) {
+    const res = NextResponse.next();
+    res.cookies.set(ACTING_AS_HINT_COOKIE, "", {
+      path: "/",
+      sameSite: "lax",
+      secure: req.nextUrl.protocol === "https:",
+      httpOnly: false,
+      maxAge: 0,
+    });
+    return res;
+  }
 }, {
+  pages: {
+    signIn: "/auth/signin",
+  },
   callbacks: {
     authorized: ({ token, req }) => {
       const pathname = req.nextUrl.pathname;

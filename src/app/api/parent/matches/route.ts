@@ -86,6 +86,7 @@ export async function GET() {
   }
 
   const childIds = children.map((c) => c.wrestler.id);
+  const childIdSet = new Set(childIds);
   const childTeamIds = Array.from(new Set(children.map((c) => c.wrestler.teamId)));
 
   const [bouts, meetStatuses, teamMeets] = await Promise.all([
@@ -152,7 +153,7 @@ export async function GET() {
     }),
   ]);
 
-  const wrestlerIds = new Set<string>();
+  const opponentIds = new Set<string>();
   const formatOpponent = (
     wrestler: { teamId: string; team?: { name?: string | null; symbol?: string | null; color?: string | null } } | undefined,
   ) => {
@@ -167,17 +168,26 @@ export async function GET() {
   };
 
   for (const b of bouts) {
-    wrestlerIds.add(b.redId);
-    wrestlerIds.add(b.greenId);
+    if (childIdSet.has(b.redId) && !childIdSet.has(b.greenId)) {
+      opponentIds.add(b.greenId);
+    }
+    if (childIdSet.has(b.greenId) && !childIdSet.has(b.redId)) {
+      opponentIds.add(b.redId);
+    }
   }
 
-  const wrestlers = wrestlerIds.size > 0
+  const opponents = opponentIds.size > 0
     ? await db.wrestler.findMany({
-        where: { id: { in: Array.from(wrestlerIds) } },
+        where: { id: { in: Array.from(opponentIds) } },
         select: { id: true, first: true, last: true, teamId: true, team: { select: { name: true, symbol: true, color: true } } },
       })
     : [];
-  const wMap = new Map(wrestlers.map((w) => [w.id, w]));
+  const wMap = new Map<string, { id: string; first: string; last: string; teamId: string; team: { name: string; symbol: string | null; color: string } }>(
+    children.map((c) => [c.wrestler.id, c.wrestler]),
+  );
+  for (const opponent of opponents) {
+    wMap.set(opponent.id, opponent);
+  }
   const childMap = new Map(children.map((c) => [c.wrestler.id, c.wrestler]));
   const statusMap = new Map(
     meetStatuses.map((entry) => [`${entry.meetId}:${entry.wrestlerId}`, normalizeAttendanceStatus(entry.status)]),
@@ -239,7 +249,7 @@ export async function GET() {
       meetMap.set(meet.id, { meet, matches: [], children: [] });
     }
 
-    if (childIds.includes(b.redId)) {
+    if (childIdSet.has(b.redId)) {
       const opp = wMap.get(b.greenId);
       const { opponentTeam, opponentTeamColor } = formatOpponent(opp);
       const match = {
@@ -271,7 +281,7 @@ export async function GET() {
         });
       }
     }
-    if (childIds.includes(b.greenId)) {
+    if (childIdSet.has(b.greenId)) {
       const opp = wMap.get(b.redId);
       const { opponentTeam, opponentTeamColor } = formatOpponent(opp);
       const match = {

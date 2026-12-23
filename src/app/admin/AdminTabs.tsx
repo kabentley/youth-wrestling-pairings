@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import type { Session } from "next-auth";
+import { SessionProvider } from "next-auth/react";
 import { useEffect, useState } from "react";
 
 import HeadCoachesSection from "./sections/HeadCoachesSection";
@@ -38,9 +40,11 @@ function resolveAdminTab(value: string | null | undefined, showNotifications: bo
 export default function AdminTabs({
   initialTab,
   showNotifications = false,
+  initialSession,
 }: {
   initialTab?: AdminTabKey;
   showNotifications?: boolean;
+  initialSession?: Session | null;
 }) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -66,7 +70,7 @@ export default function AdminTabs({
   };
 
   return (
-    <>
+    <SessionProvider session={initialSession} refetchOnWindowFocus={false} refetchInterval={0}>
       <AppHeader links={headerLinks} hideTeamSelector />
       <div className="admin-nav admin-tab-bar" role="tablist">
         <button
@@ -134,6 +138,6 @@ export default function AdminTabs({
         {activeTab === "pairings" && <LeagueSection view="pairings" />}
         {showNotifications && activeTab === "notifications" && <NotificationsSection />}
       </div>
-    </>
+    </SessionProvider>
   );
 }

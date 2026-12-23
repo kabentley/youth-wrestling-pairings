@@ -1,6 +1,5 @@
 "use client";
 
-import { useSession } from "next-auth/react";
 import { useEffect, useState } from "react";
 
 import AppHeader from "@/components/AppHeader";
@@ -8,7 +7,7 @@ import { getPhoneValidationError, standardizePhoneNumber } from "@/lib/phone";
 import { LAST_NAME_SUFFIX_VALIDATION_MESSAGE, lastNameHasDisallowedSuffix } from "@/lib/userName";
 
 export default function AccountPage() {
-  const { status } = useSession();
+  const [unauthenticated, setUnauthenticated] = useState(false);
   const [username, setUsername] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -37,9 +36,15 @@ export default function AccountPage() {
   useEffect(() => {
     let active = true;
     fetch("/api/account")
-      .then((res) => res.ok ? res.json() : Promise.reject())
+      .then((res) => {
+        if (res.status === 401) {
+          if (active) setUnauthenticated(true);
+          return null;
+        }
+        return res.ok ? res.json() : Promise.reject();
+      })
       .then((json) => {
-        if (!active) return;
+        if (!active || !json) return;
         setUsername(String(json.username ?? ""));
         setFirstName(String(json.firstName ?? ""));
         setLastName(String(json.lastName ?? ""));
@@ -109,7 +114,7 @@ export default function AccountPage() {
     setPasswordMsg("Password updated.");
   }
 
-  if (status === "unauthenticated") {
+  if (unauthenticated) {
     return (
       <main className="account">
         <style>{accountStyles}</style>

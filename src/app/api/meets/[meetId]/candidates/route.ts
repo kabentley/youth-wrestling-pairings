@@ -33,8 +33,9 @@ function daysBetween(a: Date, b: Date) {
 
 export async function GET(req: Request, { params }: { params: Promise<{ meetId: string }> }) {
   const { meetId } = await params;
+  let meetTeamIds: Set<string>;
   try {
-    await requireMeetParticipant(meetId);
+    ({ meetTeamIds } = await requireMeetParticipant(meetId));
   } catch (error) {
     const code = getAuthorizationErrorCode(error);
     if (code === "UNAUTHORIZED") {
@@ -50,38 +51,57 @@ export async function GET(req: Request, { params }: { params: Promise<{ meetId: 
   }
   const url = new URL(req.url);
   const q = QuerySchema.parse(Object.fromEntries(url.searchParams.entries()));
-  const leagueSettings = await db.league.findFirst({
-    select: {
-      pairingWeightFactor: true,
-      pairingAgeFactor: true,
-      pairingExperienceFactor: true,
-      pairingSkillFactor: true,
-      maxAgeGapYears: true,
-      maxWeightDiffPct: true,
-      maxSkillGap: true,
-      maxExperienceGapYears: true,
-    },
-  });
+  const teamIds = Array.from(meetTeamIds);
+  const [leagueSettings, meet, activeWrestlers, statuses, currentBouts] = await Promise.all([
+    db.league.findFirst({
+      select: {
+        pairingWeightFactor: true,
+        pairingAgeFactor: true,
+        pairingExperienceFactor: true,
+        pairingSkillFactor: true,
+        maxAgeGapYears: true,
+        maxWeightDiffPct: true,
+        maxSkillGap: true,
+        maxExperienceGapYears: true,
+      },
+    }),
+    db.meet.findUnique({
+      where: { id: meetId },
+      select: { matchesPerWrestler: true, maxMatchesPerWrestler: true, deletedAt: true },
+    }),
+    teamIds.length > 0
+      ? db.wrestler.findMany({
+          where: { teamId: { in: teamIds }, active: true },
+          select: {
+            id: true,
+            guid: true,
+            teamId: true,
+            first: true,
+            last: true,
+            weight: true,
+            birthdate: true,
+            experienceYears: true,
+            skill: true,
+            isGirl: true,
+            active: true,
+          },
+        })
+      : Promise.resolve([]),
+    db.meetWrestlerStatus.findMany({
+      where: { meetId },
+      select: { wrestlerId: true, status: true },
+    }),
+    db.bout.findMany({
+      where: { meetId },
+      select: { redId: true, greenId: true },
+    }),
+  ]);
   const scoreOptions = leagueSettings ?? undefined;
-  const meet = await db.meet.findUnique({
-    where: { id: meetId },
-    select: { matchesPerWrestler: true, maxMatchesPerWrestler: true, deletedAt: true },
-  });
   if (!meet || meet.deletedAt) return NextResponse.json({ error: "Meet not found" }, { status: 404 });
   const maxMatches = Math.min(
     MAX_MATCHES_PER_WRESTLER,
     Math.max(1, Math.floor(meet.maxMatchesPerWrestler)),
   );
-
-  const meetTeams = await db.meetTeam.findMany({
-    where: { meetId },
-    include: { team: { include: { wrestlers: true } } },
-  });
-
-  const statuses = await db.meetWrestlerStatus.findMany({
-    where: { meetId },
-    select: { wrestlerId: true, status: true },
-  });
   const statusById = new Map(statuses.map(s => [s.wrestlerId, s.status]));
   const attendingIds = new Set(
     statuses
@@ -89,8 +109,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ meetId: 
       .map(s => s.wrestlerId)
   );
 
-  const wrestlers = meetTeams.flatMap(mt =>
-    mt.team.wrestlers.map(w => ({
+  const wrestlers = activeWrestlers
+    .filter(w => attendingIds.has(w.id))
+    .map(w => ({
       id: w.id,
       guid: w.guid,
       teamId: w.teamId,
@@ -103,11 +124,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ meetId: 
       isGirl: w.isGirl,
       active: w.active,
       status: statusById.get(w.id) ?? null,
-    }))
-  ).filter(w => w.active && attendingIds.has(w.id));
-  const meetWrestlerIds = new Set(
-    meetTeams.flatMap((mt) => mt.team.wrestlers.filter((w) => w.active).map((w) => w.id)),
-  );
+    }));
+  const meetWrestlerIds = new Set(activeWrestlers.map((w) => w.id));
 
   const target = wrestlers.find(w => w.id === q.wrestlerId);
   if (!target) {
@@ -123,12 +141,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ meetId: 
 
   const currentOpponentIds = new Set<string>();
   const matchCounts = new Map<string, number>();
-  const currentBouts = await db.bout.findMany({
-    where: {
-      meetId,
-    },
-    select: { redId: true, greenId: true },
-  });
   for (const b of currentBouts) {
     matchCounts.set(b.redId, (matchCounts.get(b.redId) ?? 0) + 1);
     matchCounts.set(b.greenId, (matchCounts.get(b.greenId) ?? 0) + 1);

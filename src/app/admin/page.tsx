@@ -15,8 +15,9 @@ type Props = {
 
 export default async function AdminHome({ searchParams }: Props) {
   const showNotifications = true;
+  let session: Awaited<ReturnType<typeof requireAdmin>>["session"];
   try {
-    await requireAdmin();
+    ({ session } = await requireAdmin());
   } catch (err) {
     const message = err instanceof Error ? err.message : "";
     if (message === "UNAUTHORIZED") {
@@ -67,7 +68,7 @@ export default async function AdminHome({ searchParams }: Props) {
     <main className="admin">
       <style>{adminStyles}</style>
       <div className="admin-shell">
-        <AdminTabs initialTab={requestedTab} showNotifications={showNotifications} />
+        <AdminTabs initialTab={requestedTab} showNotifications={showNotifications} initialSession={session} />
       </div>
     </main>
   );

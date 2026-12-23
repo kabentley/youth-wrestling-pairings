@@ -1,8 +1,8 @@
 "use client";
-import { useSession } from "next-auth/react";
 import { use, useEffect, useState, type FormEvent } from "react";
 
 import AppHeader from "@/components/AppHeader";
+import { fetchMe } from "@/lib/clientFetchCache";
 import { adjustTeamTextColor } from "@/lib/contrastText";
 import { formatTeamName } from "@/lib/formatTeamName";
 import { DEFAULT_MAT_RULES, type MatRule } from "@/lib/matRules";
@@ -24,9 +24,19 @@ const MAX_MATS = CONFIGURED_MATS;
 
 export default function TeamDetail({ params }: { params: Promise<{ teamId: string }> }) {
   const { teamId } = use(params);
-  const { data: session } = useSession();
-  const role = (session?.user as any)?.role as string | undefined;
-  const sessionTeamId = (session?.user as any)?.teamId as string | undefined;
+  const [role, setRole] = useState<string | undefined>(undefined);
+  const [sessionTeamId, setSessionTeamId] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    fetchMe()
+      .then((me) => {
+        if (!active || !me) return;
+        setRole(me.role);
+        setSessionTeamId(me.teamId ?? undefined);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
   const canEdit = role === "ADMIN" || (role === "COACH" && sessionTeamId === teamId);
   const [wrestlers, setWrestlers] = useState<Wrestler[]>([]);
   const [team, setTeam] = useState<{ name: string; symbol?: string; color?: string; hasLogo?: boolean; website?: string | null } | null>(null);

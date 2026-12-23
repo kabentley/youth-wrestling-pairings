@@ -81,7 +81,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }
   }
 
-  const updated = await db.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     await tx.user.update({
       where: { id },
       data: { staffMatNumber: matNumber },
@@ -96,43 +96,41 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           wrestlerId: { notIn: wrestlerIds },
         },
       });
-      await Promise.all(
-        wrestlerIds.map((wrestlerId) =>
-          tx.userChild.upsert({
-            where: { userId_wrestlerId: { userId: id, wrestlerId } },
-            create: { userId: id, wrestlerId },
-            update: {},
-          }),
-        ),
-      );
+      for (const wrestlerId of wrestlerIds) {
+        await tx.userChild.upsert({
+          where: { userId_wrestlerId: { userId: id, wrestlerId } },
+          create: { userId: id, wrestlerId },
+          update: {},
+        });
+      }
     }
+  });
 
-    return tx.user.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        username: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        phone: true,
-        role: true,
-        staffMatNumber: true,
-        children: {
-          select: {
-            wrestler: {
-              select: {
-                id: true,
-                first: true,
-                last: true,
-                teamId: true,
-              },
+  const updated = await db.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      username: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      phone: true,
+      role: true,
+      staffMatNumber: true,
+      children: {
+        select: {
+          wrestler: {
+            select: {
+              id: true,
+              first: true,
+              last: true,
+              teamId: true,
             },
           },
-          orderBy: [{ wrestler: { last: "asc" } }, { wrestler: { first: "asc" } }],
         },
+        orderBy: [{ wrestler: { last: "asc" } }, { wrestler: { first: "asc" } }],
       },
-    });
+    },
   });
 
   if (!updated) {

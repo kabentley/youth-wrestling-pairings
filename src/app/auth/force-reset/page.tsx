@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { signIn, signOut, useSession } from "next-auth/react";
+import { SessionProvider, signIn, signOut, useSession } from "next-auth/react";
 import { Suspense, useEffect, useState } from "react";
 
 function ForceResetInner() {
@@ -219,9 +219,11 @@ function ForceResetInner() {
 
 export default function ForceResetPage() {
   return (
-    <Suspense fallback={null}>
-      <ForceResetInner />
-    </Suspense>
+    <SessionProvider refetchOnWindowFocus={false} refetchInterval={0}>
+      <Suspense fallback={null}>
+        <ForceResetInner />
+      </Suspense>
+    </SessionProvider>
   );
 }
 

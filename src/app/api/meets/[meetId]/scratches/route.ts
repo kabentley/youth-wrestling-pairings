@@ -166,13 +166,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
       });
     }
 
-    await Promise.all(changes.map((change) => (
-      tx.meetWrestlerStatus.upsert({
+    for (const change of changes) {
+      await tx.meetWrestlerStatus.upsert({
         where: { meetId_wrestlerId: { meetId, wrestlerId: change.wrestlerId } },
         update: { status: change.absent ? "ABSENT" : "COMING", ...attribution },
         create: { meetId, wrestlerId: change.wrestlerId, status: change.absent ? "ABSENT" : "COMING", ...attribution },
-      })
-    )));
+      });
+    }
 
     const deleted = scratchIds.length > 0
       ? await deleteBoutsAndRenumber(tx, meetId, {
@@ -195,16 +195,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ meetId
       };
     }
 
-    const [statuses, currentBouts] = await Promise.all([
-      tx.meetWrestlerStatus.findMany({
-        where: { meetId },
-        select: { wrestlerId: true, status: true },
-      }),
-      tx.bout.findMany({
-        where: { meetId },
-        select: { redId: true, greenId: true, mat: true, order: true },
-      }),
-    ]);
+    const statuses = await tx.meetWrestlerStatus.findMany({
+      where: { meetId },
+      select: { wrestlerId: true, status: true },
+    });
+    const currentBouts = await tx.bout.findMany({
+      where: { meetId },
+      select: { redId: true, greenId: true, mat: true, order: true },
+    });
 
     const attendingIds = new Set(
       statuses

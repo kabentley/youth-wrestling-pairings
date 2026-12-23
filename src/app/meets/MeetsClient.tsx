@@ -1,6 +1,5 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import AppHeader from "@/components/AppHeader";
@@ -179,7 +178,7 @@ export default function MeetsPage({
   createParam?: string;
   defaultsParam?: string;
 }) {
-  const { data: session } = useSession();
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [meets, setMeets] = useState<Meet[]>([]);
   const [isLoadingMeets, setIsLoadingMeets] = useState(true);
@@ -218,7 +217,6 @@ export default function MeetsPage({
     date: string;
   } | null>(null);
   const router = useRouter();
-  const sessionUserId = (session?.user as any)?.id as string | undefined;
   const hasCreateQuery = createParam === "1";
   const restartDefaultsParam = defaultsParam ?? null;
   const hasRestartDefaults = Boolean(restartDefaultsParam);
@@ -309,6 +307,7 @@ export default function MeetsPage({
     }
     if (meJson) {
       const nextRole = meJson.role ?? null;
+      setCurrentUserId(meJson.id ?? null);
       setCurrentTeamId(meJson.teamId ?? null);
       setRole(nextRole);
     }
@@ -585,8 +584,8 @@ export default function MeetsPage({
   const canCreateMeets = Boolean(
     role === "ADMIN" || (
       currentTeamId &&
-      sessionUserId &&
-      teams.find((team) => team.id === currentTeamId)?.headCoachId === sessionUserId
+      currentUserId &&
+      teams.find((team) => team.id === currentTeamId)?.headCoachId === currentUserId
     ),
   );
   const isTableWorker = role === "TABLE_WORKER";

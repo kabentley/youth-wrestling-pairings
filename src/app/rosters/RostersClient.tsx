@@ -1,6 +1,5 @@
 "use client";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent } from "react";
 import * as XLSX from "xlsx";
@@ -109,13 +108,13 @@ function parseCsv(text: string) {
 
 // Main roster management UI (edit, import, and read-only views).
 export default function RostersClient() {
-  const { data: session, status } = useSession();
+  const [authStatus, setAuthStatus] = useState<"loading" | "authenticated" | "unauthenticated">("loading");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const teamQueryParam = searchParams.get("team");
-  const role = (session?.user as any)?.role as string | undefined;
-  const sessionTeamId = (session?.user as any)?.teamId as string | undefined;
+  const [role, setRole] = useState<string | undefined>(undefined);
+  const [sessionTeamId, setSessionTeamId] = useState<string | undefined>(undefined);
   const [teams, setTeams] = useState<Team[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
   const teamPickerRef = useRef<HTMLSelectElement | null>(null);
@@ -207,7 +206,7 @@ export default function RostersClient() {
   // Handle 401s consistently across data fetches.
   const handleUnauthorized = (res: Response) => {
     if (res.status === 401) {
-      if (status !== "authenticated") {
+      if (authStatus !== "authenticated") {
         redirectToLogin();
       }
       return true;
@@ -255,13 +254,32 @@ export default function RostersClient() {
   // Default to the viewer's team for non-admin roles.
   // Handle column resizing for the read-only roster table.
   useEffect(() => {
-    if (status === "loading") return;
-    if (status === "unauthenticated") {
+    let active = true;
+    fetchMe()
+      .then((me) => {
+        if (!active) return;
+        if (!me?.role) {
+          setAuthStatus("unauthenticated");
+          return;
+        }
+        setRole(me.role);
+        setSessionTeamId(me.teamId ?? undefined);
+        setAuthStatus("authenticated");
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthStatus("unauthenticated");
+      });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    if (authStatus === "loading") return;
+    if (authStatus === "unauthenticated") {
       redirectToLogin();
       return;
     }
     void load();
-  }, [status]);
+  }, [authStatus]);
   // Admin-only: resolve the admin's team to preselect when needed.
   useEffect(() => {
     if (selectedTeamId || hasDirtyChanges) return;
