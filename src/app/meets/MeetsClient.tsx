@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import AppHeader from "@/components/AppHeader";
 import NumberInput from "@/components/NumberInput";
+import { fetchMe } from "@/lib/clientFetchCache";
 import { formatTeamName } from "@/lib/formatTeamName";
 import { combineMeetDateAndTimeInput, formatMeetTimeInput } from "@/lib/meetDateTime";
 import { meetPhaseLabel, normalizeMeetPhase, type MeetPhase } from "@/lib/meetPhase";
@@ -285,10 +286,10 @@ export default function MeetsPage({
 
   async function load() {
     setIsLoadingMeets(true);
-    const [t, m, me] = await Promise.all([
+    const [t, m, meJson] = await Promise.all([
       fetch("/api/teams"),
       fetch("/api/meets"),
-      fetch("/api/me"),
+      fetchMe(),
     ]);
     if (t.ok) {
       const tJson = await t.json().catch(() => []);
@@ -311,10 +312,9 @@ export default function MeetsPage({
     } else {
       setMeets([]);
     }
-    if (me.ok) {
-      const meJson = await me.json().catch(() => ({}));
-      const nextRole = meJson?.role ?? null;
-      setCurrentTeamId(meJson?.teamId ?? null);
+    if (meJson) {
+      const nextRole = meJson.role ?? null;
+      setCurrentTeamId(meJson.teamId ?? null);
       setRole(nextRole);
     }
 

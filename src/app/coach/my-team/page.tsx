@@ -6,6 +6,7 @@ import * as XLSX from "xlsx";
 import AppHeader from "@/components/AppHeader";
 import ColorPicker from "@/components/ColorPicker";
 import NumberInput from "@/components/NumberInput";
+import { fetchMe } from "@/lib/clientFetchCache";
 import { adjustTeamTextColor } from "@/lib/contrastText";
 import { formatTeamName } from "@/lib/formatTeamName";
 import { DEFAULT_MAT_RULES, type MatRule } from "@/lib/matRules";
@@ -414,12 +415,11 @@ export default function CoachMyTeamPage() {
 
   const load = async () => {
     try {
-      const meRes = await fetch("/api/me");
-      if (!meRes.ok) {
+      const profile = await fetchMe();
+      if (!profile) {
         console.warn("Sign in required.");
         return;
       }
-      const profile = await meRes.json();
       setCurrentUserId(typeof profile.id === "string" ? profile.id : null);
       setRole(profile.role ?? null);
       setTeamSymbol(profile.team?.symbol ?? null);

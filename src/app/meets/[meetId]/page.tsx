@@ -15,6 +15,7 @@ import ScratchSheetTab from "./wall/ScratchSheetTab";
 import WallChartTab from "./wall/WallChartTab";
 
 import AppHeader from "@/components/AppHeader";
+import { fetchMe } from "@/lib/clientFetchCache";
 import { DAYS_PER_YEAR } from "@/lib/constants";
 import { adjustTeamTextColor } from "@/lib/contrastText";
 import { formatTeamName } from "@/lib/formatTeamName";
@@ -1447,11 +1448,11 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
 
   // Load primary meet data (bouts, wrestlers, meet metadata, current user).
   const load = useCallback(async () => {
-    const [bRes, wRes, mRes, meRes, rRes] = await Promise.all([
+    const [bRes, wRes, mRes, meJson, rRes] = await Promise.all([
       fetch(`/api/meets/${meetId}/pairings`, { cache: "no-store" }),
       fetch(`/api/meets/${meetId}/wrestlers`, { cache: "no-store" }),
       fetch(`/api/meets/${meetId}`, { cache: "no-store" }),
-      fetch("/api/me", { cache: "no-store" }),
+      fetchMe(),
       fetch(`/api/meets/${meetId}/rejected-pairs`, { cache: "no-store" }),
     ]);
     if ([bRes, wRes, mRes].some(r => r.status === 401)) {
@@ -1485,12 +1486,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
       const meetJson = await mRes.json();
       applyMeetPayload(meetJson);
     }
-    if (meRes.ok) {
-      const meJson = await meRes.json().catch(() => ({}));
-      applyMePayload(meJson);
-    } else {
-      applyMePayload(null);
-    }
+    applyMePayload(meJson);
     setMeetLoaded(true);
     if (rRes.ok) {
       const rejectedJson = await rRes.json().catch(() => ({}));

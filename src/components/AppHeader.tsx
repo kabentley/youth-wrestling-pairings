@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
 
+import { fetchLeagueSummary, fetchMe, invalidateMeCache } from "@/lib/clientFetchCache";
 import { formatTeamName } from "@/lib/formatTeamName";
 
 type Role = "PARENT" | "COACH" | "ADMIN" | "TABLE_WORKER";
@@ -53,22 +54,22 @@ export default function AppHeader({
 
   useEffect(() => {
     let active = true;
-    async function load() {
-      const res = await fetch("/api/me");
-      const json = res.ok ? await res.json() : null;
-      if (!active || !json?.username || !json?.role) return;
-        setUser({
-          id: json.id,
-          username: json.username,
-          role: json.role,
-          teamId: json.teamId ?? null,
-          team: json.team ?? null,
-          teamLogoUrl: json.teamLogoUrl ?? null,
-        });
-      }
+    async function load(force = false) {
+      const json = await fetchMe({ force });
+      if (!active || !json?.username || !json.role) return;
+      setUser({
+        id: json.id,
+        username: json.username,
+        role: json.role,
+        teamId: json.teamId ?? null,
+        team: json.team ?? null,
+        teamLogoUrl: json.teamLogoUrl ?? null,
+      });
+    }
     void load();
     function handleRefresh() {
-      void load();
+      invalidateMeCache();
+      void load(true);
     }
     window.addEventListener("user:refresh", handleRefresh);
     return () => {
@@ -130,12 +131,14 @@ export default function AppHeader({
   });
 
   useEffect(() => {
+    if (hideLeagueBrand || (leagueLogoSrc !== undefined && leagueName !== undefined)) {
+      return;
+    }
     let active = true;
-    fetch("/api/league")
-      .then((res) => (res.ok ? res.json() : null))
+    fetchLeagueSummary()
       .then((data) => {
         if (!active || !data) return;
-        setLeagueInfo({ name: data.name ?? null, hasLogo: Boolean(data.hasLogo) });
+        setLeagueInfo({ name: data.name, hasLogo: data.hasLogo });
       })
       .catch(() => {
         // ignore
@@ -143,7 +146,7 @@ export default function AppHeader({
     return () => {
       active = false;
     };
-  }, []);
+  }, [hideLeagueBrand, leagueLogoSrc, leagueName]);
 
   const brandName = leagueName ?? leagueInfo.name ?? undefined;
   const brandLogoSrc = leagueLogoSrc ?? (leagueInfo.hasLogo ? "/api/league/logo/file" : null);
@@ -400,6 +403,7 @@ export default function AppHeader({
                         teamId: nextTeamId,
                         team: nextTeam ?? prev.team,
                       } : prev);
+                      invalidateMeCache();
                       window.location.reload();
                     })
                     .catch(() => {
@@ -451,6 +455,7 @@ export default function AppHeader({
                 } catch {
                   // ignore
                 }
+                invalidateMeCache();
                 await signOut({ redirect: false });
                 window.location.href = "/auth/signin";
               }}

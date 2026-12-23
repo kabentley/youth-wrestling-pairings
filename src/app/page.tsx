@@ -12,18 +12,19 @@ export default async function Home() {
   if (!session) {
     redirect("/auth/signin");
   }
-  const league = await db.league.findFirst({ select: { name: true, logoData: true, website: true } });
   const userId = (session.user as any)?.id ?? null;
-  const userWithTeam =
+  const [league, userWithTeam] = await Promise.all([
+    db.league.findFirst({ select: { name: true, logoType: true, website: true } }),
     userId && typeof userId === "string"
-      ? await db.user.findUnique({
+      ? db.user.findUnique({
           where: { id: userId },
           select: { team: { select: { symbol: true, name: true, website: true } } },
         })
-      : null;
+      : Promise.resolve(null),
+  ]);
   const teamInfo = userWithTeam?.team ?? null;
   const leagueName = league?.name?.trim() ?? "Wrestling Scheduler";
-  const leagueLogoSrc = league?.logoData ? "/api/league/logo/file" : null;
+  const leagueLogoSrc = league?.logoType ? "/api/league/logo/file" : null;
   const leagueWebsite = league?.website?.trim() ?? null;
   const leagueNewsUrl = leagueWebsite ? leagueWebsite.replace(/\/$/, "") : null;
   const teamLabel = teamInfo?.symbol ? `${teamInfo.symbol} ${teamInfo.name}` : teamInfo?.name ?? "";

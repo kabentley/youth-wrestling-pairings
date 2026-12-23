@@ -6,6 +6,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent
 import * as XLSX from "xlsx";
 
 import AppHeader from "@/components/AppHeader";
+import { fetchMe } from "@/lib/clientFetchCache";
 import { adjustTeamTextColor } from "@/lib/contrastText";
 import { formatTeamName } from "@/lib/formatTeamName";
 
@@ -282,9 +283,8 @@ export default function RostersClient() {
   useEffect(() => {
     if (role !== "ADMIN") return;
     let active = true;
-    const loadAdminTeam = () => {
-      fetch("/api/me")
-        .then(res => res.ok ? res.json() : null)
+    const loadAdminTeam = (force = false) => {
+      fetchMe({ force })
         .then(data => {
           if (!active) return;
           const teamId = typeof data?.teamId === "string" ? data.teamId : null;
@@ -295,8 +295,8 @@ export default function RostersClient() {
         });
     };
     loadAdminTeam();
-    const handleRefresh = () => loadAdminTeam();
-    const handleFocus = () => loadAdminTeam();
+    const handleRefresh = () => loadAdminTeam(true);
+    const handleFocus = () => loadAdminTeam(true);
     window.addEventListener("user:refresh", handleRefresh);
     window.addEventListener("focus", handleFocus);
     return () => {
