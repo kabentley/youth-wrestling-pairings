@@ -17,8 +17,20 @@ export type ClientLeagueSummary = {
   hasLogo: boolean;
 };
 
+export type ClientTeamItem = {
+  id: string;
+  name: string;
+  symbol: string;
+  color: string;
+  address?: string | null;
+  website?: string | null;
+  hasLogo?: boolean;
+  headCoachId?: string | null;
+};
+
 const ME_CACHE_TTL_MS = 15_000;
 const LEAGUE_CACHE_TTL_MS = 60_000;
+const TEAMS_CACHE_TTL_MS = 30_000;
 
 let meCache: { value: ClientMePayload; expiresAt: number } | null = null;
 let meInFlight: Promise<ClientMePayload | null> | null = null;
@@ -27,6 +39,10 @@ let meGeneration = 0;
 let leagueCache: { value: ClientLeagueSummary; expiresAt: number } | null = null;
 let leagueInFlight: Promise<ClientLeagueSummary | null> | null = null;
 let leagueGeneration = 0;
+
+let teamsCache: { value: ClientTeamItem[]; expiresAt: number } | null = null;
+let teamsInFlight: Promise<ClientTeamItem[] | null> | null = null;
+let teamsGeneration = 0;
 
 export async function fetchMe(options?: { force?: boolean }): Promise<ClientMePayload | null> {
   const force = Boolean(options?.force);
@@ -122,4 +138,51 @@ export function invalidateLeagueSummaryCache(): void {
   leagueGeneration += 1;
   leagueCache = null;
   leagueInFlight = null;
+}
+
+export async function fetchTeams(options?: { force?: boolean }): Promise<ClientTeamItem[] | null> {
+  const force = Boolean(options?.force);
+  if (!force && teamsCache && Date.now() < teamsCache.expiresAt) {
+    return teamsCache.value;
+  }
+  if (!force && teamsInFlight) {
+    return teamsInFlight;
+  }
+
+  const generation = ++teamsGeneration;
+  const request = (async () => {
+    try {
+      const res = await fetch("/api/teams");
+      if (!res.ok) {
+        if (generation === teamsGeneration) teamsCache = null;
+        return null;
+      }
+      const data = await res.json().catch(() => null);
+      if (!Array.isArray(data)) {
+        if (generation === teamsGeneration) teamsCache = null;
+        return null;
+      }
+      const list = data as ClientTeamItem[];
+      if (generation === teamsGeneration) {
+        teamsCache = {
+          value: list,
+          expiresAt: Date.now() + TEAMS_CACHE_TTL_MS,
+        };
+      }
+      return list;
+    } finally {
+      if (generation === teamsGeneration) {
+        teamsInFlight = null;
+      }
+    }
+  })();
+
+  teamsInFlight = request;
+  return request;
+}
+
+export function invalidateTeamsCache(): void {
+  teamsGeneration += 1;
+  teamsCache = null;
+  teamsInFlight = null;
 }

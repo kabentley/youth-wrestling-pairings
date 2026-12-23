@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import AppHeader from "@/components/AppHeader";
 import ParentAttendancePanel from "@/components/parent/ParentAttendancePanel";
@@ -89,13 +89,6 @@ type TeamWrestler = {
   experienceYears?: number;
 };
 
-type Profile = {
-  username: string;
-  name: string | null;
-  role: "ADMIN" | "COACH" | "PARENT" | "TABLE_WORKER";
-  team: string | null;
-};
-
 const LAST_NAME_MATCH_THRESHOLD = 0.82;
 
 const formatLastFirstName = (first?: string | null, last?: string | null) => {
@@ -111,35 +104,59 @@ export default function ParentPage() {
   const [pastMatches, setPastMatches] = useState<MatchWithMeet[]>([]);
   const [currentUser, setCurrentUser] = useState<ParentTodayCurrentUser | null>(null);
   const [teamWrestlers, setTeamWrestlers] = useState<TeamWrestler[]>([]);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [teamWrestlersLoaded, setTeamWrestlersLoaded] = useState(false);
+  const [teamWrestlersLoading, setTeamWrestlersLoading] = useState(false);
+  const teamWrestlersPromiseRef = useRef<Promise<TeamWrestler[]> | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerSelection, setPickerSelection] = useState<string[]>([]);
   const [pickerSaving, setPickerSaving] = useState(false);
   const [msg, setMsg] = useState("");
 
-  /** Loads the parent dashboard payloads in parallel so the page paints once. */
+  async function loadTeamWrestlers(force = false): Promise<TeamWrestler[]> {
+    if (!force && teamWrestlersLoaded) {
+      return teamWrestlers;
+    }
+    if (!force && teamWrestlersPromiseRef.current) {
+      return teamWrestlersPromiseRef.current;
+    }
+    setTeamWrestlersLoading(true);
+    const request = (async () => {
+      try {
+        const res = await fetch("/api/parent/children/candidates");
+        const json = await res.json().catch(() => []);
+        const list = res.ok && Array.isArray(json) ? (json as TeamWrestler[]) : [];
+        setTeamWrestlers(list);
+        setTeamWrestlersLoaded(true);
+        return list;
+      } finally {
+        setTeamWrestlersLoading(false);
+        teamWrestlersPromiseRef.current = null;
+      }
+    })();
+    teamWrestlersPromiseRef.current = request;
+    return request;
+  }
+
+  /** Loads the parent dashboard payload and only fetches the full roster when no children are linked. */
   async function load() {
-    const [profileRes, matchesRes, teamWrestlersRes] = await Promise.all([
-      fetch("/api/parent/profile"),
-      fetch("/api/parent/matches"),
-      fetch("/api/parent/children/candidates"),
-    ]);
-    const profileJson = await profileRes.json().catch(() => null);
+    const matchesRes = await fetch("/api/parent/matches");
     const matchesJson = await matchesRes.json().catch(() => null);
-    const teamWrestlersJson = await teamWrestlersRes.json().catch(() => []);
-    setProfile(profileRes.ok ? profileJson : null);
-    setCurrentUser(matchesRes.ok ? matchesJson?.currentUser ?? null : null);
-    setChildren(matchesJson?.children ?? []);
+    const nextCurrentUser = matchesRes.ok ? matchesJson?.currentUser ?? null : null;
+    const nextChildren = Array.isArray(matchesJson?.children) ? matchesJson.children : [];
+    setCurrentUser(nextCurrentUser);
+    setChildren(nextChildren);
     setMeetGroups(matchesJson?.meets ?? []);
     setPastMatches(Array.isArray(matchesJson?.pastMatches) ? matchesJson.pastMatches : []);
-    setTeamWrestlers(teamWrestlersRes.ok && Array.isArray(teamWrestlersJson) ? teamWrestlersJson : []);
+    if (matchesRes.ok && nextChildren.length === 0) {
+      void loadTeamWrestlers();
+    }
   }
 
   /** Suggests likely linked wrestlers from the roster using fuzzy surname matching. */
-  function getLikelyWrestlerIds() {
-    const candidates = extractLastNameCandidates(profile?.name ?? null);
+  function getLikelyWrestlerIds(roster = teamWrestlers, ownerName = currentUser?.name ?? null) {
+    const candidates = extractLastNameCandidates(ownerName);
     if (candidates.length === 0) return [] as string[];
-    return teamWrestlers
+    return roster
       .filter((wrestler) => {
         const wrestlerLast = normalizeSurnameToken(wrestler.last);
         if (!wrestlerLast) return false;
@@ -152,12 +169,15 @@ export default function ParentPage() {
       .map((wrestler) => wrestler.id);
   }
 
-  function openPicker() {
+  async function openPicker() {
     const existing = children.map((child) => child.id);
-    const suggested = existing.length > 0 ? existing : getLikelyWrestlerIds();
-    setPickerSelection(Array.from(new Set(suggested)));
+    setPickerSelection(Array.from(new Set(existing)));
     setPickerOpen(true);
     setMsg("");
+    const roster = await loadTeamWrestlers();
+    if (existing.length === 0) {
+      setPickerSelection(Array.from(new Set(getLikelyWrestlerIds(roster, currentUser?.name ?? null))));
+    }
   }
 
   function togglePickerWrestler(wrestlerId: string) {
@@ -247,13 +267,13 @@ export default function ParentPage() {
     return map;
   }, [pastMatches]);
 
-  const dashboardTitle = profile?.name ? `${profile.name}'s Wrestlers` : "My Wrestlers";
-  const pickerSuggestedWrestlerIds = useMemo(() => getLikelyWrestlerIds(), [teamWrestlers, profile?.name]);
+  const dashboardTitle = currentUser?.name ? `${currentUser.name}'s Wrestlers` : "My Wrestlers";
+  const pickerSuggestedWrestlerIds = useMemo(() => getLikelyWrestlerIds(), [teamWrestlers, currentUser?.name]);
   const pickerSuggestedNames = useMemo(() => {
     const byId = new Map(teamWrestlers.map((w) => [w.id, `${w.first} ${w.last}`.trim()]));
     return pickerSuggestedWrestlerIds.map((id) => byId.get(id)).filter((value): value is string => Boolean(value));
   }, [pickerSuggestedWrestlerIds, teamWrestlers]);
-  const pickerOwnerLabel = (profile?.name ?? profile?.username ?? "my account").trim();
+  const pickerOwnerLabel = (currentUser?.name ?? currentUser?.username ?? "my account").trim();
 
 
   function nameChip(label: string, team: string | undefined, color?: string) {
@@ -830,7 +850,9 @@ export default function ParentPage() {
           <div className="coach-modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-label="Select My Wrestlers">
             <h4>Select wrestlers for {pickerOwnerLabel}</h4>
             <div className="coach-modal-roster">
-              {teamWrestlers.length === 0 ? (
+              {teamWrestlersLoading && !teamWrestlersLoaded ? (
+                <div className="muted">Loading team roster…</div>
+              ) : teamWrestlers.length === 0 ? (
                 <div className="muted">No active wrestlers found.</div>
               ) : (
                 teamWrestlers.map((wrestler) => {

@@ -3,14 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchLeagueSummary,
   fetchMe,
+  fetchTeams,
   invalidateLeagueSummaryCache,
   invalidateMeCache,
+  invalidateTeamsCache,
 } from "./clientFetchCache";
 
 describe("clientFetchCache", () => {
   beforeEach(() => {
     invalidateMeCache();
     invalidateLeagueSummaryCache();
+    invalidateTeamsCache();
     vi.useFakeTimers();
   });
 
@@ -86,5 +89,34 @@ describe("clientFetchCache", () => {
 
     expect(await fetchLeagueSummary()).toEqual({ name: "ICWL", hasLogo: true });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("deduplicates, caches, and invalidates fetchTeams", async () => {
+    const sample = [{ id: "t1", name: "Tigers", symbol: "TG", color: "#112233" }];
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(sample), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "fail" }), { status: 500 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(sample), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const [a, b] = await Promise.all([fetchTeams(), fetchTeams()]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(a).toEqual(sample);
+    expect(b).toEqual(sample);
+
+    expect(await fetchTeams()).toEqual(sample);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(30_001);
+    expect(await fetchTeams()).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    invalidateTeamsCache();
+    expect(await fetchTeams()).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    expect(await fetchTeams({ force: true })).toEqual(sample);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

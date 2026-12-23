@@ -1733,10 +1733,21 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
 
   useEffect(() => { void loadBootstrap(); }, [loadBootstrap]);
   useEffect(() => {
-    const refresh = () => { void loadLockAccess(!showEditAccessModal); };
-    const timer = setInterval(refresh, 15000);
+    const refresh = () => {
+      if (document.hidden) return;
+      void loadLockAccess(!showEditAccessModal);
+    };
+    const timer = setInterval(refresh, 30_000);
+    const handleVisibility = () => {
+      if (!document.hidden) refresh();
+    };
     window.addEventListener("focus", refresh);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [loadLockAccess, showEditAccessModal]);
   useEffect(() => {
     if (canManageLockAccess && lockAccessLoaded) return;
@@ -1923,18 +1934,31 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     if (!wantsEdit) {
       void refreshLockStatus();
       const interval = setInterval(() => {
+        if (document.hidden) return;
         void refreshLockStatus();
       }, 60_000);
-      return () => clearInterval(interval);
+      const handleVisibility = () => {
+        if (!document.hidden) void refreshLockStatus();
+      };
+      document.addEventListener("visibilitychange", handleVisibility);
+      return () => {
+        clearInterval(interval);
+        document.removeEventListener("visibilitychange", handleVisibility);
+      };
     }
     void (async () => {
       const ok = await acquireLock();
       if (!ok) triggerNoticeFlash();
     })();
     const interval = setInterval(() => {
-      if (lockStatusRef.current === "acquired") {
-        void acquireLock();
+      if (lockStatusRef.current !== "acquired") return;
+      const deadline = inactivityDeadlineRef.current;
+      if (deadline && Date.now() >= deadline) {
+        void releaseLock("inactivity-heartbeat");
+        updateLockState({ status: "locked", lockedByUsername: null });
+        return;
       }
+      void acquireLock();
     }, 60_000);
     const onBeforeUnload = () => { void releaseLock("beforeunload", true); };
     window.addEventListener("beforeunload", onBeforeUnload);
@@ -1998,7 +2022,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
       setInactivityRemainingMs(INACTIVITY_RELEASE_MS);
     }
     const interval = setInterval(() => {
-      if (!inactivityDeadlineRef.current) return;
+      if (document.hidden || !inactivityDeadlineRef.current) return;
       const remaining = Math.max(0, inactivityDeadlineRef.current - Date.now());
       setInactivityRemainingMs(remaining);
     }, 200);

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import AppHeader from "@/components/AppHeader";
 import NumberInput from "@/components/NumberInput";
-import { fetchMe } from "@/lib/clientFetchCache";
+import { fetchMe, fetchTeams } from "@/lib/clientFetchCache";
 import { formatTeamName } from "@/lib/formatTeamName";
 import { combineMeetDateAndTimeInput, formatMeetTimeInput } from "@/lib/meetDateTime";
 import { meetPhaseLabel, normalizeMeetPhase, type MeetPhase } from "@/lib/meetPhase";
@@ -286,17 +286,12 @@ export default function MeetsPage({
 
   async function load() {
     setIsLoadingMeets(true);
-    const [t, m, meJson] = await Promise.all([
-      fetch("/api/teams"),
+    const [tJson, m, meJson] = await Promise.all([
+      fetchTeams(),
       fetch("/api/meets"),
       fetchMe(),
     ]);
-    if (t.ok) {
-      const tJson = await t.json().catch(() => []);
-      setTeams(Array.isArray(tJson) ? tJson : []);
-    } else {
-      setTeams([]);
-    }
+    setTeams(Array.isArray(tJson) ? tJson : []);
     if (m.ok) {
       const mJson = await m.json().catch(() => []);
       const list = Array.isArray(mJson) ? mJson : [];

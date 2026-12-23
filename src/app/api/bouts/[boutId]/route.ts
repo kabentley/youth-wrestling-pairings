@@ -32,7 +32,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ bout
 
   const [wrestlerAId, wrestlerBId] = normalizePair(bout.redId, bout.greenId);
   const key = pairKey(bout.redId, bout.greenId);
-  const rejectedPair = await db.$transaction(async (tx) => {
+  const rejectedPairMeta = await db.$transaction(async (tx) => {
     await tx.bout.delete({ where: { id: boutId } });
     return tx.meetRejectedPair.upsert({
       where: { meetId_pairKey: { meetId: bout.meetId, pairKey: key } },
@@ -47,16 +47,31 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ bout
       select: {
         pairKey: true,
         createdAt: true,
-        createdBy: { select: { username: true, teamId: true, team: { select: { color: true } } } },
-        wrestlerA: { select: { first: true, last: true, teamId: true } },
-        wrestlerB: { select: { first: true, last: true, teamId: true } },
       },
     });
   });
-  const wrestlers = await db.wrestler.findMany({
-    where: { id: { in: [bout.redId, bout.greenId] } },
-    select: { id: true, first: true, last: true, team: { select: { symbol: true } } },
-  });
+  const [wrestlers, creatorTeam] = await Promise.all([
+    db.wrestler.findMany({
+      where: { id: { in: [bout.redId, bout.greenId] } },
+      select: { id: true, first: true, last: true, teamId: true, team: { select: { symbol: true } } },
+    }),
+    user.teamId
+      ? db.team.findUnique({ where: { id: user.teamId }, select: { color: true } })
+      : Promise.resolve(null),
+  ]);
+  const wrestlerA = wrestlers.find(w => w.id === wrestlerAId);
+  const wrestlerB = wrestlers.find(w => w.id === wrestlerBId);
+  const rejectedPair = {
+    pairKey: rejectedPairMeta.pairKey,
+    createdAt: rejectedPairMeta.createdAt,
+    createdBy: {
+      username: user.username,
+      teamId: user.teamId,
+      team: creatorTeam ? { color: creatorTeam.color } : null,
+    },
+    wrestlerA: wrestlerA ? { first: wrestlerA.first, last: wrestlerA.last, teamId: wrestlerA.teamId } : null,
+    wrestlerB: wrestlerB ? { first: wrestlerB.first, last: wrestlerB.last, teamId: wrestlerB.teamId } : null,
+  };
   const red = wrestlers.find(w => w.id === bout.redId);
   const green = wrestlers.find(w => w.id === bout.greenId);
   const redName = formatWrestlerLabel(red) ?? "wrestler 1";

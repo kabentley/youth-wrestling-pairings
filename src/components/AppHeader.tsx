@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
 
-import { fetchLeagueSummary, fetchMe, invalidateMeCache } from "@/lib/clientFetchCache";
+import { fetchLeagueSummary, fetchMe, fetchTeams, invalidateMeCache, invalidateTeamsCache } from "@/lib/clientFetchCache";
 import { formatTeamName } from "@/lib/formatTeamName";
 
 type Role = "PARENT" | "COACH" | "ADMIN" | "TABLE_WORKER";
@@ -85,9 +85,9 @@ export default function AppHeader({
     }
     let active = true;
     setLoadingTeams(true);
-    fetch("/api/teams")
-      .then(res => res.ok ? res.json() : [])
+    fetchTeams()
       .then(data => {
+        if (!data) return;
         if (!active) return;
         const list = Array.isArray(data) ? data : [];
         const sorted = [...list].sort((a: any, b: any) => {
@@ -456,6 +456,7 @@ export default function AppHeader({
                   // ignore
                 }
                 invalidateMeCache();
+                invalidateTeamsCache();
                 await signOut({ redirect: false });
                 window.location.href = "/auth/signin";
               }}
