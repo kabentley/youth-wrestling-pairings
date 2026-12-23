@@ -1,6 +1,8 @@
 import dotenv from "dotenv";
 import { defineConfig, env } from "prisma/config";
 
+import { resolvePrismaDatasourceUrl } from "./src/lib/prismaDatasourceUrl";
+
 dotenv.config();
 
 export default defineConfig({
@@ -9,6 +11,6 @@ export default defineConfig({
     seed: "npx.cmd tsx prisma/seed.ts",
   },
   datasource: {
-    url: env("DATABASE_URL"),
+    url: resolvePrismaDatasourceUrl(process.env) ?? env("DATABASE_URL"),
   },
 });
