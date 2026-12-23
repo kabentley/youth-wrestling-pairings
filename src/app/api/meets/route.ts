@@ -96,6 +96,30 @@ function buildMeetName(
   return `${base} ${formatMeetDate(date)}`;
 }
 
+const MEET_TEAM_SELECT = {
+  teamId: true,
+  checkinCompletedAt: true,
+  checkinCompletedById: true,
+  team: {
+    select: {
+      id: true,
+      name: true,
+      symbol: true,
+      color: true,
+      address: true,
+      website: true,
+      headCoachId: true,
+      numMats: true,
+      homeTeamPreferSameMat: true,
+      defaultMaxMatchesPerWrestler: true,
+      defaultRestGap: true,
+      printBoutSheetsInColor: true,
+      defaultMaxAgeGapDays: true,
+      logoType: true,
+    },
+  },
+} as const;
+
 export async function GET() {
   const { user } = await requireSession();
   const role = user.role;
@@ -117,34 +141,25 @@ export async function GET() {
     where,
     orderBy: { date: "desc" },
     include: {
-      meetTeams: { include: { team: true } },
+      meetTeams: { select: MEET_TEAM_SELECT },
       homeTeam: { select: { headCoachId: true } },
       coordinatorAccesses: { where: { userId: user.id, revokedAt: null }, select: { userId: true } },
       lockAccesses: { where: { userId: user.id }, select: { userId: true } },
       updatedBy: { select: { username: true } },
     },
   });
-  const changes = await db.meetChange.findMany({
-    orderBy: { createdAt: "desc" },
-    select: { meetId: true, createdAt: true, actorId: true },
-  });
-  const actorIds = Array.from(new Set(changes.map(change => change.actorId).filter((id): id is string => Boolean(id))));
-  const actors = actorIds.length > 0
-    ? await db.user.findMany({
-        where: { id: { in: actorIds } },
-        select: { id: true, username: true },
+  const meetIds = meets.map(meet => meet.id);
+  const changes = meetIds.length > 0
+    ? await db.meetChange.findMany({
+        where: { meetId: { in: meetIds } },
+        orderBy: [{ meetId: "asc" }, { createdAt: "desc" }],
+        distinct: ["meetId"],
+        select: { meetId: true, createdAt: true, actor: { select: { username: true } } },
       })
     : [];
-  const actorMap = new Map(actors.map(actor => [actor.id, actor.username]));
-  const lastChangeByMeet = new Map<string, { at: Date; by?: string | null }>();
-  for (const change of changes) {
-    if (lastChangeByMeet.has(change.meetId)) continue;
-    const actorName = change.actorId ? actorMap.get(change.actorId) ?? null : null;
-    lastChangeByMeet.set(change.meetId, {
-      at: change.createdAt,
-      by: actorName,
-    });
-  }
+  const lastChangeByMeet = new Map<string, { at: Date; by?: string | null }>(
+    changes.map(change => [change.meetId, { at: change.createdAt, by: change.actor.username }]),
+  );
   return NextResponse.json(
     meets.map(meet => {
       const { homeTeam, lockAccesses, coordinatorAccesses, ...meetWithoutAccessMeta } = meet;
@@ -247,7 +262,7 @@ export async function POST(req: Request) {
     meetChanges: { create: { actorId: user.id, message: "Meet created." } },
     lockAccesses: { create: eligibleLockCoaches.map(coach => ({ userId: coach.id })) },
   } satisfies Prisma.MeetUncheckedCreateInput;
-  const include = { meetTeams: { include: { team: true } } } as const;
+  const include = { meetTeams: { select: MEET_TEAM_SELECT } } as const;
 
   async function createMeet() {
     // The name check and creation must be atomic for independently submitted forms.

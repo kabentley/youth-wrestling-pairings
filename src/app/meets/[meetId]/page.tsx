@@ -1223,19 +1223,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     ));
   }
 
-  const loadLockAccess = useCallback(async (refreshDraft = true) => {
-    const res = await fetch(`/api/meets/${meetId}/lock/access`, { cache: "no-store" });
-    if (res.status === 401) {
-      setLockAccessLoaded(true);
-      return;
-    }
-    if (!res.ok) {
-      const payload = await res.json().catch(() => ({}));
-      setLockAccessError(typeof payload?.error === "string" ? payload.error : "Unable to load edit access settings.");
-      setLockAccessLoaded(true);
-      return;
-    }
-    const payload = await res.json().catch(() => ({}));
+  const applyLockAccessPayload = useCallback((payload: any, refreshDraft = true) => {
     const coaches: unknown[] = Array.isArray(payload?.coaches) ? payload.coaches : [];
     const mapped: LockAccessCoach[] = coaches
       .filter((row): row is {
@@ -1278,7 +1266,184 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     if (refreshDraft) setLockAccessDraftIds(granted);
     setLockAccessError(null);
     setLockAccessLoaded(true);
-  }, [meetId]);
+  }, []);
+
+  const loadLockAccess = useCallback(async (refreshDraft = true) => {
+    const res = await fetch(`/api/meets/${meetId}/lock/access`, { cache: "no-store" });
+    if (res.status === 401) {
+      setLockAccessLoaded(true);
+      return;
+    }
+    if (!res.ok) {
+      const payload = await res.json().catch(() => ({}));
+      setLockAccessError(typeof payload?.error === "string" ? payload.error : "Unable to load edit access settings.");
+      setLockAccessLoaded(true);
+      return;
+    }
+    const payload = await res.json().catch(() => ({}));
+    applyLockAccessPayload(payload, refreshDraft);
+  }, [applyLockAccessPayload, meetId]);
+
+  const applyMeetPayload = useCallback((meetJson: any) => {
+    setMeetName(meetJson.name ?? "");
+    setMeetDate(meetJson.date ?? null);
+    setAttendanceDeadline(meetJson.attendanceDeadline ?? null);
+    setCheckinStartAt(meetJson.checkinStartAt ?? null);
+    setCheckinDurationMinutes(
+      typeof meetJson.checkinDurationMinutes === "number" && meetJson.checkinDurationMinutes > 0
+        ? meetJson.checkinDurationMinutes
+        : 30,
+    );
+    setMeetDetailsError(null);
+    setSettings(s => ({
+      ...s,
+      allowSameTeamMatches: Boolean(meetJson.allowSameTeamMatches),
+      girlsWrestleGirls: Boolean(meetJson.girlsWrestleGirls),
+    }));
+    setMeetStatus(normalizeMeetPhase(meetJson.status));
+    setTeamCheckins(Array.isArray(meetJson.teamCheckins) ? meetJson.teamCheckins : []);
+    setLastUpdatedAt(meetJson.lastChangeAt ?? null);
+    setLastUpdatedBy(meetJson.lastChangeBy ?? null);
+    setHomeTeamId(meetJson.homeTeamId ?? null);
+    setMeetLocation(meetJson.location ?? null);
+    setMatchesPerWrestler(
+      typeof meetJson.matchesPerWrestler === "number" ? meetJson.matchesPerWrestler : null,
+    );
+    const nextTargetMatches = typeof meetJson.matchesPerWrestler === "number"
+      ? meetJson.matchesPerWrestler
+      : null;
+    setSavedMatchesPerWrestler(nextTargetMatches);
+    setMaxMatchesPerWrestler(
+      typeof meetJson.maxMatchesPerWrestler === "number" ? meetJson.maxMatchesPerWrestler : null,
+    );
+    setRestGap(
+      typeof meetJson.restGap === "number" ? meetJson.restGap : 4,
+    );
+  }, []);
+
+  const applyMePayload = useCallback((meJson: any) => {
+    setCurrentUserId(typeof meJson?.id === "string" ? meJson.id : null);
+    setCurrentUsername(meJson?.username ?? null);
+    setCurrentUserRole(typeof meJson?.role === "string" ? meJson.role : null);
+    setCurrentUserTeamId(typeof meJson?.teamId === "string" ? meJson.teamId : null);
+  }, []);
+
+  const applyRejectedPairsPayload = useCallback((rejectedJson: any) => {
+    const rows = Array.isArray(rejectedJson?.pairs) ? rejectedJson.pairs : [];
+    const next = new Map<string, {
+      a: { name: string; teamId: string | null };
+      b: { name: string; teamId: string | null };
+      by: string;
+      at: string;
+      byTeamId: string | null;
+      byTeamColor: string | null;
+    }>();
+    for (const row of rows) {
+      if (!row || typeof row.pairKey !== "string") continue;
+      const a = row.wrestlerA ? `${row.wrestlerA.first} ${row.wrestlerA.last}`.trim() : "Wrestler";
+      const b = row.wrestlerB ? `${row.wrestlerB.first} ${row.wrestlerB.last}`.trim() : "Wrestler";
+      const by = row.createdBy?.username ?? "unknown user";
+      const at = row.createdAt ? new Date(row.createdAt).toLocaleString() : "unknown time";
+      next.set(row.pairKey, {
+        a: { name: a, teamId: row.wrestlerA?.teamId ?? null },
+        b: { name: b, teamId: row.wrestlerB?.teamId ?? null },
+        by,
+        at,
+        byTeamId: row.createdBy?.teamId ?? null,
+        byTeamColor: row.createdBy?.team?.color ?? null,
+      });
+    }
+    setRejectedPairs(next);
+  }, []);
+
+  const applyChangesPayload = useCallback((changesJson: unknown) => {
+    const changeList = Array.isArray(changesJson) ? changesJson : [];
+    setChanges(changeList);
+    const latest = changeList[0];
+    setLastUpdatedAt(latest?.createdAt ?? null);
+    setLastUpdatedBy(latest?.actor?.username ?? null);
+  }, []);
+
+  const applyCommentsPayload = useCallback((commentsJson: unknown) => {
+    const commentList = Array.isArray(commentsJson) ? commentsJson : [];
+    setComments(commentList);
+    if (!commentsVisibilityInitializedRef.current) {
+      setShowComments(commentList.length > 0);
+      commentsVisibilityInitializedRef.current = true;
+    }
+  }, []);
+
+  const applyWrestlersPayload = useCallback((wJson: any) => {
+    setTeams(wJson.teams);
+    setWrestlers(wJson.wrestlers);
+    setCandidateRefreshVersion((prev) => prev + 1);
+    const map: Record<string, Wrestler | undefined> = {};
+    for (const w of wJson.wrestlers as Wrestler[]) map[w.id] = w;
+    setWMap(map);
+  }, []);
+
+  // Load initial meet state in one request so cold starts only hit a single serverless function.
+  const loadBootstrap = useCallback(async () => {
+    const res = await fetch(`/api/meets/${meetId}?bootstrap=1`, { cache: "no-store" });
+    if (res.status === 401) {
+      setAuthMsg("Please sign in to view this meet.");
+      setLockAccessLoaded(true);
+      return;
+    }
+    if (res.status === 403) {
+      const json = await res.json().catch(() => ({}));
+      setAuthMsg(json?.error ?? "You are not authorized to view this meet.");
+      setEditAllowed(false);
+      setLockAccessLoaded(true);
+      return;
+    }
+    if (res.status === 404) {
+      if (!meetDeletedRef.current) {
+        meetDeletedRef.current = true;
+        setMeetDeletedNotice(true);
+        setTimeout(() => {
+          router.replace("/meets");
+        }, 1500);
+      }
+      setLockAccessLoaded(true);
+      return;
+    }
+    if (!res.ok) {
+      setLockAccessLoaded(true);
+      return;
+    }
+    const data = await res.json().catch(() => null);
+    if (!data) {
+      setLockAccessLoaded(true);
+      return;
+    }
+    setBouts(Array.isArray(data.pairings) ? data.pairings : []);
+    if (data.wrestlers) applyWrestlersPayload(data.wrestlers);
+    if (data.meet) applyMeetPayload(data.meet);
+    if (data.me) applyMePayload(data.me);
+    else applyMePayload(null);
+    applyRejectedPairsPayload(data.rejectedPairs);
+    applyChangesPayload(data.changes);
+    applyCommentsPayload(data.comments);
+    setCheckpoints(Array.isArray(data.checkpoints) ? data.checkpoints : []);
+    setCheckpointsLoaded(true);
+    if (data.lockAccess) {
+      applyLockAccessPayload(data.lockAccess, true);
+    } else {
+      setLockAccessLoaded(true);
+    }
+    setMeetLoaded(true);
+  }, [
+    applyChangesPayload,
+    applyCommentsPayload,
+    applyLockAccessPayload,
+    applyMePayload,
+    applyMeetPayload,
+    applyRejectedPairsPayload,
+    applyWrestlersPayload,
+    meetId,
+    router,
+  ]);
 
   // Load primary meet data (bouts, wrestlers, meet metadata, current user).
   const load = useCallback(async () => {
@@ -1314,95 +1479,26 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     const wJson = await wRes.json();
 
     setBouts(bJson);
-    setTeams(wJson.teams);
-    setWrestlers(wJson.wrestlers);
-    setCandidateRefreshVersion((prev) => prev + 1);
+    applyWrestlersPayload(wJson);
 
-    const map: Record<string, Wrestler | undefined> = {};
-    for (const w of wJson.wrestlers as Wrestler[]) map[w.id] = w;
-    setWMap(map);
-
-      if (mRes.ok) {
-        const meetJson = await mRes.json();
-        setMeetName(meetJson.name ?? "");
-        setMeetDate(meetJson.date ?? null);
-        setAttendanceDeadline(meetJson.attendanceDeadline ?? null);
-        setCheckinStartAt(meetJson.checkinStartAt ?? null);
-        setCheckinDurationMinutes(
-          typeof meetJson.checkinDurationMinutes === "number" && meetJson.checkinDurationMinutes > 0
-            ? meetJson.checkinDurationMinutes
-            : 30,
-        );
-        setMeetDetailsError(null);
-        setSettings(s => ({
-          ...s,
-          allowSameTeamMatches: Boolean(meetJson.allowSameTeamMatches),
-          girlsWrestleGirls: Boolean(meetJson.girlsWrestleGirls),
-        }));
-        setMeetStatus(normalizeMeetPhase(meetJson.status));
-        setTeamCheckins(Array.isArray(meetJson.teamCheckins) ? meetJson.teamCheckins : []);
-        setLastUpdatedAt(meetJson.lastChangeAt ?? null);
-        setLastUpdatedBy(meetJson.lastChangeBy ?? null);
-        setHomeTeamId(meetJson.homeTeamId ?? null);
-        setMeetLocation(meetJson.location ?? null);
-        setMatchesPerWrestler(
-          typeof meetJson.matchesPerWrestler === "number" ? meetJson.matchesPerWrestler : null,
-        );
-        const nextTargetMatches = typeof meetJson.matchesPerWrestler === "number"
-          ? meetJson.matchesPerWrestler
-          : null;
-        setSavedMatchesPerWrestler(nextTargetMatches);
-        setMaxMatchesPerWrestler(
-          typeof meetJson.maxMatchesPerWrestler === "number" ? meetJson.maxMatchesPerWrestler : null,
-        );
-        setRestGap(
-          typeof meetJson.restGap === "number" ? meetJson.restGap : 4,
-        );
-      }
+    if (mRes.ok) {
+      const meetJson = await mRes.json();
+      applyMeetPayload(meetJson);
+    }
     if (meRes.ok) {
       const meJson = await meRes.json().catch(() => ({}));
-      setCurrentUserId(typeof meJson?.id === "string" ? meJson.id : null);
-      setCurrentUsername(meJson?.username ?? null);
-      setCurrentUserRole(typeof meJson?.role === "string" ? meJson.role : null);
-      setCurrentUserTeamId(typeof meJson?.teamId === "string" ? meJson.teamId : null);
+      applyMePayload(meJson);
     } else {
-      setCurrentUserId(null);
-      setCurrentUsername(null);
-      setCurrentUserRole(null);
-      setCurrentUserTeamId(null);
+      applyMePayload(null);
     }
-      setMeetLoaded(true);
+    setMeetLoaded(true);
     if (rRes.ok) {
       const rejectedJson = await rRes.json().catch(() => ({}));
-      const rows = Array.isArray(rejectedJson?.pairs) ? rejectedJson.pairs : [];
-      const next = new Map<string, {
-        a: { name: string; teamId: string | null };
-        b: { name: string; teamId: string | null };
-        by: string;
-        at: string;
-        byTeamId: string | null;
-        byTeamColor: string | null;
-      }>();
-      for (const row of rows) {
-        if (!row || typeof row.pairKey !== "string") continue;
-        const a = row.wrestlerA ? `${row.wrestlerA.first} ${row.wrestlerA.last}`.trim() : "Wrestler";
-        const b = row.wrestlerB ? `${row.wrestlerB.first} ${row.wrestlerB.last}`.trim() : "Wrestler";
-        const by = row.createdBy?.username ?? "unknown user";
-        const at = row.createdAt ? new Date(row.createdAt).toLocaleString() : "unknown time";
-        next.set(row.pairKey, {
-          a: { name: a, teamId: row.wrestlerA?.teamId ?? null },
-          b: { name: b, teamId: row.wrestlerB?.teamId ?? null },
-          by,
-          at,
-          byTeamId: row.createdBy?.teamId ?? null,
-          byTeamColor: row.createdBy?.team?.color ?? null,
-        });
-      }
-      setRejectedPairs(next);
+      applyRejectedPairsPayload(rejectedJson);
     } else {
       setRejectedPairs(new Map());
     }
-  }, [meetId, router]);
+  }, [applyMePayload, applyMeetPayload, applyRejectedPairsPayload, applyWrestlersPayload, meetId, router]);
 
   // Fetch change log + comments for the activity panel.
   const loadActivity = useCallback(async () => {
@@ -1412,22 +1508,13 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     ]);
     if (changesRes.ok) {
       const changesJson = await changesRes.json().catch(() => []);
-      const changeList = Array.isArray(changesJson) ? changesJson : [];
-      setChanges(changeList);
-      const latest = changeList[0];
-      setLastUpdatedAt(latest?.createdAt ?? null);
-      setLastUpdatedBy(latest?.actor?.username ?? null);
+      applyChangesPayload(changesJson);
     }
     if (commentsRes.ok) {
       const commentsJson = await commentsRes.json().catch(() => []);
-      const commentList = Array.isArray(commentsJson) ? commentsJson : [];
-      setComments(commentList);
-      if (!commentsVisibilityInitializedRef.current) {
-        setShowComments(commentList.length > 0);
-        commentsVisibilityInitializedRef.current = true;
-      }
+      applyCommentsPayload(commentsJson);
     }
-  }, [meetId]);
+  }, [applyChangesPayload, applyCommentsPayload, meetId]);
 
   // Fetch saved checkpoints for the meet.
   const loadCheckpoints = useCallback(async () => {
@@ -1648,8 +1735,7 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
     })();
   }, [coordinatorAssigned, lockAccessDirty, lockAccessDraftIds, lockAccessSaving, saveLockAccess]);
 
-  useEffect(() => { void load(); void loadActivity(); void loadCheckpoints(); }, [load, loadActivity, loadCheckpoints]);
-  useEffect(() => { void loadLockAccess(); }, [loadLockAccess]);
+  useEffect(() => { void loadBootstrap(); }, [loadBootstrap]);
   useEffect(() => {
     const refresh = () => { void loadLockAccess(!showEditAccessModal); };
     const timer = setInterval(refresh, 15000);

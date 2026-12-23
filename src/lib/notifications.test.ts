@@ -252,3 +252,32 @@ describe("dedupeMeetRecipients", () => {
     expect(recipients[0]?.headCoachName).toBe("Coach Casey");
   });
 });
+
+describe("mapWithConcurrency", () => {
+  it("returns an empty array for empty input", async () => {
+    process.env.DATABASE_URL = "file:./dev.db";
+    const { mapWithConcurrency } = await import("./notifications");
+    const results = await mapWithConcurrency([], 5, async (value) => value);
+    expect(results).toEqual([]);
+  });
+
+  it("preserves input order while capping concurrent workers", async () => {
+    process.env.DATABASE_URL = "file:./dev.db";
+    const { mapWithConcurrency } = await import("./notifications");
+    const items = [40, 10, 30, 5, 25, 15, 20];
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const results = await mapWithConcurrency(items, 3, async (delay, index) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      inFlight -= 1;
+      return `${index}:${delay}`;
+    });
+
+    expect(maxInFlight).toBeLessThanOrEqual(3);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(results).toEqual(items.map((delay, index) => `${index}:${delay}`));
+  });
+});

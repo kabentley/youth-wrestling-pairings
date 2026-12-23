@@ -19,21 +19,28 @@ export async function GET(
   const { meetId } = await params;
   const { userId } = await requireSession();
 
-  const children = await db.userChild.findMany({
+  const childLinks = await db.userChild.findMany({
     where: { userId },
-    select: { wrestlerId: true },
+    select: {
+      wrestler: {
+        select: {
+          id: true,
+          first: true,
+          last: true,
+          teamId: true,
+          team: { select: { name: true, symbol: true, color: true } },
+        },
+      },
+    },
   });
-  if (children.length === 0) {
+  if (childLinks.length === 0) {
     return NextResponse.json({ error: "No linked wrestlers." }, { status: 404 });
   }
 
-  const childIds = children.map((c) => c.wrestlerId);
-  const childTeamIds = await db.wrestler.findMany({
-    where: { id: { in: childIds } },
-    select: { teamId: true },
-  });
-  const teamIds = Array.from(new Set(childTeamIds.map((entry) => entry.teamId)));
-  const hasAccess = await db.meet.findFirst({
+  const linkedWrestlers = childLinks.map((c) => c.wrestler);
+  const childIds = linkedWrestlers.map((w) => w.id);
+  const teamIds = Array.from(new Set(linkedWrestlers.map((w) => w.teamId)));
+  const meet = await db.meet.findFirst({
     where: {
       id: meetId,
       deletedAt: null,
@@ -42,14 +49,6 @@ export async function GET(
         { bouts: { some: { OR: [{ redId: { in: childIds } }, { greenId: { in: childIds } }] } } },
       ],
     },
-    select: { id: true },
-  });
-  if (!hasAccess) {
-    return NextResponse.json({ error: "Meet not found." }, { status: 404 });
-  }
-
-  const meet = await db.meet.findUnique({
-    where: { id: meetId },
     select: {
       id: true,
       name: true,
@@ -61,34 +60,23 @@ export async function GET(
       location: true,
       homeTeam: { select: { name: true, symbol: true, address: true } },
       meetTeams: { select: { teamId: true } },
-      deletedAt: true,
-    },
-  });
-  if (!meet || meet.deletedAt) return NextResponse.json({ error: "Meet not found." }, { status: 404 });
-
-  const wrestlers = await db.wrestler.findMany({
-    where: {
-      id: { in: childIds },
-      teamId: { in: meet.meetTeams.map((entry) => entry.teamId) },
-    },
-    select: {
-      id: true,
-      first: true,
-      last: true,
-      team: { select: { name: true, symbol: true, color: true } },
-    },
-    orderBy: [{ last: "asc" }, { first: "asc" }],
-  });
-  const statuses = wrestlers.length > 0
-    ? await db.meetWrestlerStatus.findMany({
-        where: {
-          meetId,
-          wrestlerId: { in: wrestlers.map((wrestler) => wrestler.id) },
-        },
+      wrestlerStatuses: {
+        where: { wrestlerId: { in: childIds } },
         select: { wrestlerId: true, status: true },
-      })
-    : [];
-  const statusMap = new Map(statuses.map((entry) => [entry.wrestlerId, normalizeParentAttendanceStatus(entry.status)]));
+      },
+    },
+  });
+  if (!meet) return NextResponse.json({ error: "Meet not found." }, { status: 404 });
+
+  const meetTeamIds = new Set(meet.meetTeams.map((entry) => entry.teamId));
+  const wrestlers = linkedWrestlers
+    .filter((wrestler) => meetTeamIds.has(wrestler.teamId))
+    .sort((a, b) => {
+      const lastCompare = a.last.localeCompare(b.last);
+      if (lastCompare !== 0) return lastCompare;
+      return a.first.localeCompare(b.first);
+    });
+  const statusMap = new Map(meet.wrestlerStatuses.map((entry) => [entry.wrestlerId, normalizeParentAttendanceStatus(entry.status)]));
   const location = meet.location ?? (meet.homeTeam ? meet.homeTeam.address : null);
   const homeTeamLabel = meet.homeTeam ? `${meet.homeTeam.name} (${meet.homeTeam.symbol})`.trim() : null;
   const canEditAttendance = normalizeMeetPhase(meet.status) === "ATTENDANCE";

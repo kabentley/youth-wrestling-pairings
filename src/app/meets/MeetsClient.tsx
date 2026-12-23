@@ -387,7 +387,6 @@ export default function MeetsPage({
       const err = payload?.error ?? "Unable to create meet.";
       throw new Error(err);
     }
-    await load();
     return payload as CreateMeetResponse;
   }
 
@@ -460,6 +459,8 @@ export default function MeetsPage({
     closeCreateModal({ skipCreateQueryCleanup: true });
     if (created.id) {
       router.push(`/meets/${created.id}?edit=1`);
+    } else {
+      void load();
     }
   };
 

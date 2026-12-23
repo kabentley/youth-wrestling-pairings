@@ -21,7 +21,7 @@ export async function GET() {
         name: true,
         symbol: true,
         color: true,
-        logoData: true,
+        logoType: true,
         headCoachId: true,
         headCoach: {
           select: {
@@ -63,7 +63,7 @@ export async function GET() {
       name: team.name,
       symbol: team.symbol,
       color: team.color,
-      hasLogo: Boolean(team.logoData),
+      hasLogo: Boolean(team.logoType),
       headCoachId: team.headCoachId ?? null,
       headCoach: team.headCoach
         ? {

@@ -4,12 +4,8 @@ import { db } from "@/lib/db";
 import { requireSession } from "@/lib/rbac";
 
 export async function GET() {
-  const { userId } = await requireSession();
-  const user = await db.user.findUnique({
-    where: { id: userId },
-    select: { teamId: true },
-  });
-  if (!user?.teamId) {
+  const { user } = await requireSession();
+  if (!user.teamId) {
     return NextResponse.json({ error: "Your account has no team assigned." }, { status: 400 });
   }
 

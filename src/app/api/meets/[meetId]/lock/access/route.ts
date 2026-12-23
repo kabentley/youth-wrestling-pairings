@@ -136,10 +136,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ meetId:
 
   const coordinatorId = meet.homeTeam?.headCoachId ?? null;
   const teamIds = [...buildMeetTeamIds(meet)];
-  const { rows, grantedSet } = await loadCoachRows(teamIds, coordinatorId, meet.id);
-  const coordinatorAccess = await getMeetCoordinatorAccess(meetId, user.id);
+  const [{ rows, grantedSet }, coordinatorAccess, delegations] = await Promise.all([
+    loadCoachRows(teamIds, coordinatorId, meet.id),
+    getMeetCoordinatorAccess(meetId, user.id),
+    db.meetCoordinatorAccess.findMany({
+      where: { meetId, revokedAt: null, user: { role: "COACH", teamId: meet.homeTeamId } },
+      include: { user: { select: { username: true, firstName: true, lastName: true } } },
+    }),
+  ]);
   const isCoordinator = coordinatorAccess.isCoordinator;
-  const delegations = await db.meetCoordinatorAccess.findMany({ where: { meetId, revokedAt: null, user: { role: "COACH", teamId: meet.homeTeamId } }, include: { user: { select: { username: true, firstName: true, lastName: true } } } });
   const canManageEditAccess = isCoordinator || user.role === "ADMIN";
   const isMeetCoach = user.role === "COACH" && Boolean(user.teamId) && teamIds.includes(user.teamId ?? "");
   const isDraft = normalizeMeetPhase(meet.status) === "DRAFT";

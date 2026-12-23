@@ -10,7 +10,7 @@ export async function GET() {
       id: true,
       name: true,
       symbol: true,
-      logoData: true,
+      logoType: true,
       headCoach: { select: { username: true, firstName: true, lastName: true } },
     },
   });
@@ -19,7 +19,7 @@ export async function GET() {
       id: team.id,
       name: team.name,
       symbol: team.symbol,
-      hasLogo: Boolean(team.logoData),
+      hasLogo: Boolean(team.logoType),
       headCoach: team.headCoach
         ? {
             username: team.headCoach.username,

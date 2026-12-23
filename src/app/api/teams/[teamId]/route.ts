@@ -35,7 +35,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ teamId:
       defaultRestGap: true,
       printBoutSheetsInColor: true,
       defaultMaxAgeGapDays: true,
-      logoData: true,
+      logoType: true,
       headCoachId: true,
       headCoach: { select: { id: true, username: true } },
     },
@@ -53,7 +53,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ teamId:
     defaultRestGap: team.defaultRestGap,
     printBoutSheetsInColor: team.printBoutSheetsInColor,
     defaultMaxAgeGapDays: team.defaultMaxAgeGapDays,
-    hasLogo: Boolean(team.logoData),
+    hasLogo: Boolean(team.logoType),
   });
 }
 
@@ -124,7 +124,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ teamId
         name: true,
         symbol: true,
         color: true,
-        logoData: true,
+        logoType: true,
         address: true,
         website: true,
         headCoachId: true,
@@ -143,7 +143,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ teamId
       color: team.color,
       address: team.address,
       website: team.website,
-      hasLogo: Boolean(team.logoData),
+      hasLogo: Boolean(team.logoType),
       headCoachId: team.headCoachId ?? null,
       headCoach: team.headCoach ? { id: team.headCoach.id, username: team.headCoach.username } : null,
       homeTeamPreferSameMat: team.homeTeamPreferSameMat,

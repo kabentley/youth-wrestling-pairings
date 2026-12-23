@@ -42,7 +42,7 @@ export async function getEmailDeliverySettings(): Promise<EmailDeliverySettings>
   };
 }
 
-export async function shouldDeliverEmailTo(email?: string | null) {
+export function evaluateEmailDelivery(email: string | null | undefined, settings: EmailDeliverySettings) {
   const normalizedEmail = normalizeEmailAddress(email);
   if (!normalizedEmail) {
     return {
@@ -51,7 +51,6 @@ export async function shouldDeliverEmailTo(email?: string | null) {
       reason: "Recipient email is missing.",
     };
   }
-  const settings = await getEmailDeliverySettings();
   if (settings.mode === "off") {
     return {
       allowed: false,
@@ -86,6 +85,19 @@ export async function shouldDeliverEmailTo(email?: string | null) {
     whitelist: settings.whitelist,
     reason: allowed ? null : "Recipient email is not on the admin whitelist.",
   };
+}
+
+export async function shouldDeliverEmailTo(email?: string | null) {
+  const normalizedEmail = normalizeEmailAddress(email);
+  if (!normalizedEmail) {
+    return {
+      allowed: false,
+      mode: "off" as EmailDeliveryMode,
+      reason: "Recipient email is missing.",
+    };
+  }
+  const settings = await getEmailDeliverySettings();
+  return evaluateEmailDelivery(normalizedEmail, settings);
 }
 
 export function shouldWriteEmailLogs(mode: EmailDeliveryMode) {

@@ -24,29 +24,55 @@ export async function GET(_: Request, { params }: { params: Promise<{ meetId: st
     }
     throw error;
   }
-  const meetTeams = await db.meetTeam.findMany({
-    where: { meetId },
-    include: { team: { include: { wrestlers: true } } },
-  });
-
-  const boutWrestlers = await db.bout.findMany({
-    where: { meetId },
-    select: { redId: true, greenId: true },
-  });
+  const [meetTeams, boutWrestlers, statuses] = await Promise.all([
+    db.meetTeam.findMany({
+      where: { meetId },
+      select: {
+        team: {
+          select: {
+            id: true,
+            name: true,
+            symbol: true,
+            color: true,
+            defaultRestGap: true,
+            defaultMaxMatchesPerWrestler: true,
+            wrestlers: {
+              select: {
+                id: true,
+                guid: true,
+                teamId: true,
+                first: true,
+                last: true,
+                weight: true,
+                birthdate: true,
+                experienceYears: true,
+                skill: true,
+                isGirl: true,
+                active: true,
+              },
+            },
+          },
+        },
+      },
+    }),
+    db.bout.findMany({
+      where: { meetId },
+      select: { redId: true, greenId: true },
+    }),
+    db.meetWrestlerStatus.findMany({
+      where: { meetId },
+      select: {
+        wrestlerId: true,
+        status: true,
+        parentResponseStatus: true,
+        lastChangedByUsername: true,
+        lastChangedByRole: true,
+        lastChangedSource: true,
+        lastChangedAt: true,
+      },
+    }),
+  ]);
   const boutWrestlerIds = new Set(boutWrestlers.flatMap(b => [b.redId, b.greenId]));
-
-  const statuses = await db.meetWrestlerStatus.findMany({
-    where: { meetId },
-    select: {
-      wrestlerId: true,
-      status: true,
-      parentResponseStatus: true,
-      lastChangedByUsername: true,
-      lastChangedByRole: true,
-      lastChangedSource: true,
-      lastChangedAt: true,
-    },
-  });
   const statusMap = new Map(statuses.map(s => [s.wrestlerId, s]));
 
   const teams = meetTeams.map(mt => ({

@@ -26,7 +26,7 @@ export async function GET() {
     select: {
       id: true,
       name: true,
-      logoData: true,
+      logoType: true,
       website: true,
       allowParentSelfSignup: true,
       ageAllowancePctPerYear: true,
@@ -57,7 +57,7 @@ export async function GET() {
     maxSkillGap: league?.maxSkillGap ?? null,
     maxExperienceGapYears: league?.maxExperienceGapYears ?? null,
     name: league?.name ?? null,
-    hasLogo: Boolean(league?.logoData),
+    hasLogo: Boolean(league?.logoType),
     website: league?.website ?? null,
     allowParentSelfSignup: league?.allowParentSelfSignup ?? false,
     ageAllowancePctPerYear: league?.ageAllowancePctPerYear ?? defaults.ageAllowancePctPerYear,

@@ -19,7 +19,21 @@ export async function GET() {
     where,
     orderBy: { deletedAt: "desc" },
     include: {
-      meetTeams: { include: { team: true } },
+      meetTeams: {
+        select: {
+          teamId: true,
+          team: {
+            select: {
+              id: true,
+              name: true,
+              symbol: true,
+              color: true,
+              address: true,
+              headCoachId: true,
+            },
+          },
+        },
+      },
       deletedBy: { select: { username: true } },
     },
   });

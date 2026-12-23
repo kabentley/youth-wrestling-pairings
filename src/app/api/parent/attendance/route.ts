@@ -16,25 +16,34 @@ function normalizeParentAttendanceStatus(status?: string | null): ParentAttendan
 export async function GET() {
   const { userId, user } = await requireSession();
 
-  const childLinks = await db.userChild.findMany({
-    where: { userId },
-    select: { wrestlerId: true },
-  });
+  const [childLinks, parentTeam] = await Promise.all([
+    db.userChild.findMany({
+      where: { userId },
+      select: {
+        wrestler: {
+          select: {
+            id: true,
+            first: true,
+            last: true,
+            teamId: true,
+            team: { select: { name: true, symbol: true, color: true } },
+          },
+        },
+      },
+    }),
+    user.teamId
+      ? db.team.findUnique({
+          where: { id: user.teamId },
+          select: { headCoach: { select: { firstName: true, lastName: true, username: true } } },
+        })
+      : Promise.resolve(null),
+  ]);
   if (childLinks.length === 0) {
     return NextResponse.json({ meets: [] });
   }
 
-  const childIds = childLinks.map((entry) => entry.wrestlerId);
-  const childWrestlers = await db.wrestler.findMany({
-    where: { id: { in: childIds } },
-    select: {
-      id: true,
-      first: true,
-      last: true,
-      teamId: true,
-      team: { select: { name: true, symbol: true, color: true } },
-    },
-  });
+  const childWrestlers = childLinks.map((entry) => entry.wrestler);
+  const childIds = childWrestlers.map((wrestler) => wrestler.id);
   const childTeamIds = Array.from(new Set(childWrestlers.map((wrestler) => wrestler.teamId)));
   if (childTeamIds.length === 0) {
     return NextResponse.json({ meets: [] });
@@ -64,6 +73,10 @@ export async function GET() {
         },
       },
       meetTeams: { select: { teamId: true } },
+      wrestlerStatuses: {
+        where: { wrestlerId: { in: childIds } },
+        select: { wrestlerId: true, status: true },
+      },
     },
     orderBy: [{ date: "asc" }],
   });
@@ -72,28 +85,14 @@ export async function GET() {
     return NextResponse.json({ meets: [] });
   }
 
-  const meetIds = meets.map((meet) => meet.id);
-  const statuses = await db.meetWrestlerStatus.findMany({
-    where: {
-      meetId: { in: meetIds },
-      wrestlerId: { in: childIds },
-    },
-    select: { meetId: true, wrestlerId: true, status: true },
-  });
-  const statusMap = new Map(
-    statuses.map((entry) => [`${entry.meetId}:${entry.wrestlerId}`, normalizeParentAttendanceStatus(entry.status)]),
-  );
-  const parentTeam = user.teamId
-    ? await db.team.findUnique({
-        where: { id: user.teamId },
-        select: { headCoach: { select: { firstName: true, lastName: true, username: true } } },
-      })
-    : null;
   const headCoachName = parentTeam?.headCoach ? getUserDisplayName(parentTeam.headCoach) : null;
 
   return NextResponse.json({
     meets: meets.map((meet) => {
       const meetTeamIds = new Set(meet.meetTeams.map((entry) => entry.teamId));
+      const statusMap = new Map(
+        meet.wrestlerStatuses.map((entry) => [entry.wrestlerId, normalizeParentAttendanceStatus(entry.status)]),
+      );
       const meetChildren = childWrestlers
         .filter((wrestler) => meetTeamIds.has(wrestler.teamId))
         .sort((a, b) => {
@@ -105,7 +104,7 @@ export async function GET() {
         id: wrestler.id,
         first: wrestler.first,
         last: wrestler.last,
-        attendanceStatus: statusMap.get(`${meet.id}:${wrestler.id}`) ?? null,
+        attendanceStatus: statusMap.get(wrestler.id) ?? null,
       }));
       const homeTeamLabel = meet.homeTeam ? `${meet.homeTeam.name} (${meet.homeTeam.symbol})`.trim() : null;
       return {

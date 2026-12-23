@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
+import type { MailService } from "@sendgrid/mail";
 
 import { adjustTeamTextColor } from "./contrastText";
 import { db } from "./db";
-import type { EmailDeliveryMode } from "./emailDelivery";
-import { getEmailDeliverySettings, shouldDeliverEmailTo, shouldWriteEmailLog } from "./emailDelivery";
+import type { EmailDeliveryMode, EmailDeliverySettings } from "./emailDelivery";
+import { evaluateEmailDelivery, getEmailDeliverySettings, shouldDeliverEmailTo, shouldWriteEmailLog } from "./emailDelivery";
 import { formatMeetCheckinWindow } from "./meetDateTime";
 import { normalizeMeetPhase } from "./meetPhase";
 import { getUserDisplayName } from "./userName";
@@ -521,13 +522,57 @@ async function writeNotificationLog(input: NotificationLogInput) {
   });
 }
 
-async function sendEmailLive(subject: string, text: string, to: string, html?: string): Promise<DeliveryResult> {
+const EMAIL_SEND_CONCURRENCY = 15;
+
+let cachedSendGridClient: MailService | null = null;
+let configuredSendGridApiKey: string | null = null;
+
+async function getSendGridClient(apiKey: string) {
+  cachedSendGridClient ??= (await import("@sendgrid/mail")).default;
+  if (configuredSendGridApiKey !== apiKey) {
+    cachedSendGridClient.setApiKey(apiKey);
+    configuredSendGridApiKey = apiKey;
+  }
+  return cachedSendGridClient;
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  const workerCount = Math.max(1, Math.min(Math.floor(concurrency) || 1, items.length));
+  let nextIndex = 0;
+
+  async function runWorker() {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await worker(items[index], index);
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  return results;
+}
+
+async function sendEmailLive(
+  subject: string,
+  text: string,
+  to: string,
+  html?: string,
+  emailDeliverySettings?: EmailDeliverySettings,
+): Promise<DeliveryResult> {
   const apiKey = process.env.SENDGRID_API_KEY;
   const from = process.env.SENDGRID_FROM;
   if (!apiKey || !from) {
     return { status: "FAILED", provider: "sendgrid", errorMessage: "SendGrid is not configured." };
   }
-  const deliveryDecision = await shouldDeliverEmailTo(to);
+  const deliveryDecision = emailDeliverySettings
+    ? evaluateEmailDelivery(to, emailDeliverySettings)
+    : await shouldDeliverEmailTo(to);
   if (deliveryDecision.mode === "log") {
     return {
       status: "LOGGED",
@@ -542,9 +587,8 @@ async function sendEmailLive(subject: string, text: string, to: string, html?: s
     };
   }
 
-  const sgMail = await import("@sendgrid/mail");
-  sgMail.default.setApiKey(apiKey);
-  const [response] = await sgMail.default.send({
+  const sgMail = await getSendGridClient(apiKey);
+  const [response] = await sgMail.send({
     to,
     from,
     subject,
@@ -562,6 +606,7 @@ async function deliverNotification(
   message: DeliveryMessage,
   transport: NotificationTransport,
   event: NotificationLogEvent,
+  emailDeliverySettings?: EmailDeliverySettings,
 ): Promise<DeliveryResult> {
   if (transport === "off") {
     return {
@@ -576,7 +621,13 @@ async function deliverNotification(
   }
 
   try {
-    return await sendEmailLive(message.subject ?? "(no subject)", message.message, message.recipient, message.html);
+    return await sendEmailLive(
+      message.subject ?? "(no subject)",
+      message.message,
+      message.recipient,
+      message.html,
+      emailDeliverySettings,
+    );
   } catch (error) {
     return {
       status: "FAILED",
@@ -622,7 +673,7 @@ export async function sendAdminTestEmail(userId: string, recipient: string) {
     payload: {},
   };
   const settings = await getEmailDeliverySettings();
-  const result = await deliverNotification(message, resolveNotificationTransport(settings.mode), "test_email");
+  const result = await deliverNotification(message, resolveNotificationTransport(settings.mode), "test_email", settings);
   try {
     await recordDelivery("test_email", message, result);
   } catch (error) {
@@ -983,6 +1034,7 @@ export async function notifyMeetReadyForAttendance(
   let failed = 0;
   let skipped = 0;
 
+  const tasks: Array<{ message: DeliveryMessage; teamId: string }> = [];
   for (const recipient of recipients) {
     const recipientTeam = teamSummaryMap.get(recipient.teamId);
     if (recipientTeam) {
@@ -1026,25 +1078,34 @@ export async function notifyMeetReadyForAttendance(
     }
 
     for (const message of messages) {
-      attempted += 1;
-      const result = await deliverNotification(message, transport, "meet_ready_for_attendance");
-      await recordDelivery("meet_ready_for_attendance", message, result, {
-        skipEmailLog: !shouldWriteEmailLog(emailDeliverySettings.mode, result.status),
-      });
-      if (message.channel === "email" && recipientTeam) recipientTeam.emailCount += 1;
-      if (result.status === "SENT") {
-        sent += 1;
-        if (recipientTeam) recipientTeam.successfulCount += 1;
-      } else if (result.status === "LOGGED") {
-        logged += 1;
-        if (recipientTeam) recipientTeam.successfulCount += 1;
-      } else if (result.status === "FAILED") {
-        failed += 1;
-        if (recipientTeam) recipientTeam.failedCount += 1;
-      } else {
-        skipped += 1;
-        if (recipientTeam) recipientTeam.skippedCount += 1;
-      }
+      tasks.push({ message, teamId: recipient.teamId });
+    }
+  }
+
+  const outcomes = await mapWithConcurrency(tasks, EMAIL_SEND_CONCURRENCY, async ({ message, teamId }) => {
+    const result = await deliverNotification(message, transport, "meet_ready_for_attendance", emailDeliverySettings);
+    await recordDelivery("meet_ready_for_attendance", message, result, {
+      skipEmailLog: !shouldWriteEmailLog(emailDeliverySettings.mode, result.status),
+    });
+    return { message, teamId, result };
+  });
+
+  for (const { message, teamId, result } of outcomes) {
+    attempted += 1;
+    const recipientTeam = teamSummaryMap.get(teamId);
+    if (message.channel === "email" && recipientTeam) recipientTeam.emailCount += 1;
+    if (result.status === "SENT") {
+      sent += 1;
+      if (recipientTeam) recipientTeam.successfulCount += 1;
+    } else if (result.status === "LOGGED") {
+      logged += 1;
+      if (recipientTeam) recipientTeam.successfulCount += 1;
+    } else if (result.status === "FAILED") {
+      failed += 1;
+      if (recipientTeam) recipientTeam.failedCount += 1;
+    } else {
+      skipped += 1;
+      if (recipientTeam) recipientTeam.skippedCount += 1;
     }
   }
 
@@ -1111,6 +1172,7 @@ export async function notifyMeetPublished(
   let failed = 0;
   let skipped = 0;
 
+  const tasks: DeliveryMessage[] = [];
   for (const recipient of recipients) {
     const content = buildMeetPublishedContent({
       meetName: meet.name,
@@ -1143,20 +1205,28 @@ export async function notifyMeetPublished(
     }
 
     for (const message of messages) {
-      attempted += 1;
-      const result = await deliverNotification(message, transport, "meet_published");
-      await recordDelivery("meet_published", message, result, {
-        skipEmailLog: !shouldWriteEmailLog(emailDeliverySettings.mode, result.status),
-      });
-      if (result.status === "SENT") {
-        sent += 1;
-      } else if (result.status === "LOGGED") {
-        logged += 1;
-      } else if (result.status === "FAILED") {
-        failed += 1;
-      } else {
-        skipped += 1;
-      }
+      tasks.push(message);
+    }
+  }
+
+  const results = await mapWithConcurrency(tasks, EMAIL_SEND_CONCURRENCY, async (message) => {
+    const result = await deliverNotification(message, transport, "meet_published", emailDeliverySettings);
+    await recordDelivery("meet_published", message, result, {
+      skipEmailLog: !shouldWriteEmailLog(emailDeliverySettings.mode, result.status),
+    });
+    return result;
+  });
+
+  for (const result of results) {
+    attempted += 1;
+    if (result.status === "SENT") {
+      sent += 1;
+    } else if (result.status === "LOGGED") {
+      logged += 1;
+    } else if (result.status === "FAILED") {
+      failed += 1;
+    } else {
+      skipped += 1;
     }
   }
 
@@ -1208,6 +1278,7 @@ export async function notifyMeetAttendeesMessage(
   let failed = 0;
   let skipped = 0;
 
+  const tasks: DeliveryMessage[] = [];
   for (const recipient of recipients) {
     const messages: DeliveryMessage[] = recipient.email
       ? [{
@@ -1231,20 +1302,28 @@ export async function notifyMeetAttendeesMessage(
     }
 
     for (const message of messages) {
-      attempted += 1;
-      const result = await deliverNotification(message, transport, "meet_attendees_message");
-      await recordDelivery("meet_attendees_message", message, result, {
-        skipEmailLog: !shouldWriteEmailLog(emailDeliverySettings.mode, result.status),
-      });
-      if (result.status === "SENT") {
-        sent += 1;
-      } else if (result.status === "LOGGED") {
-        logged += 1;
-      } else if (result.status === "FAILED") {
-        failed += 1;
-      } else {
-        skipped += 1;
-      }
+      tasks.push(message);
+    }
+  }
+
+  const results = await mapWithConcurrency(tasks, EMAIL_SEND_CONCURRENCY, async (message) => {
+    const result = await deliverNotification(message, transport, "meet_attendees_message", emailDeliverySettings);
+    await recordDelivery("meet_attendees_message", message, result, {
+      skipEmailLog: !shouldWriteEmailLog(emailDeliverySettings.mode, result.status),
+    });
+    return result;
+  });
+
+  for (const result of results) {
+    attempted += 1;
+    if (result.status === "SENT") {
+      sent += 1;
+    } else if (result.status === "LOGGED") {
+      logged += 1;
+    } else if (result.status === "FAILED") {
+      failed += 1;
+    } else {
+      skipped += 1;
     }
   }
 

@@ -40,7 +40,7 @@ export async function GET() {
       name: true,
       symbol: true,
       color: true,
-      logoData: true,
+      logoType: true,
       address: true,
       website: true,
       headCoachId: true,
@@ -77,7 +77,7 @@ export async function GET() {
       color: t.color,
       address: t.address,
       website: t.website,
-      hasLogo: Boolean(t.logoData),
+      hasLogo: Boolean(t.logoType),
       activeWrestlerCount: (() => {
         const active = activeMap.get(t.id) ?? 0;
         const inactive = inactiveMap.get(t.id) ?? 0;
