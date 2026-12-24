@@ -1732,23 +1732,24 @@ function selectedSummaryNameFontSize(label: string, compact = false) {
   }, [coordinatorAssigned, lockAccessDirty, lockAccessDraftIds, lockAccessSaving, saveLockAccess]);
 
   useEffect(() => { void loadBootstrap(); }, [loadBootstrap]);
+  const shouldPollLockAccess = meetLoaded && (isEditablePhase || showEditAccessModal);
   useEffect(() => {
     const refresh = () => {
       if (document.hidden) return;
       void loadLockAccess(!showEditAccessModal);
     };
-    const timer = setInterval(refresh, 60_000);
+    const timer = shouldPollLockAccess ? setInterval(refresh, 60_000) : null;
     const handleVisibility = () => {
       if (!document.hidden) refresh();
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
-      clearInterval(timer);
+      if (timer !== null) clearInterval(timer);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [loadLockAccess, showEditAccessModal]);
+  }, [loadLockAccess, shouldPollLockAccess, showEditAccessModal]);
   useEffect(() => {
     if (canManageLockAccess && lockAccessLoaded) return;
     setShowEditAccessModal(false);
